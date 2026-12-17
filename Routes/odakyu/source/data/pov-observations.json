@@ -1,0 +1,458 @@
+{
+  "direction": "上行 向ヶ丘遊園→新宿",
+  "status": "上行画面左右与下行轨道相反。m 为模型中心下行里程，x 向右为正，base 为相对轨道高度。候选、尺寸与样式是基于 PLATEAU 和 POV 的估计，S 级为 Astra 替换前的代理模型。",
+  "landmarks": [
+    {
+      "priority": "S",
+      "frame": "E01",
+      "section": "向ヶ丘遊園站前",
+      "side": "左",
+      "appearance": "白色高层塔楼，端部圆角、密集阳台横带、细白竖框，前有低层车库",
+      "candidate": "bldg_fd7b6c37-c12a-4170-bf1a-419559973027",
+      "m": 15764,
+      "form": "tower",
+      "x": 57,
+      "base": -1.4,
+      "width": 40,
+      "depth": 30,
+      "height": 79,
+      "floors": 23,
+      "wall": 15329245,
+      "accent": 10795458,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "E02",
+      "section": "向ヶ丘遊園至登戸",
+      "side": "右",
+      "appearance": "弯道紧邻商住街，竖招、蓝色檐口和窄面宽店铺",
+      "candidate": "bldg_3c8a3669-57a5-4503-9b42-2ed278f803df",
+      "m": 15671,
+      "form": "shops",
+      "x": -31,
+      "base": -3.1,
+      "width": 20,
+      "depth": 12,
+      "height": 20,
+      "floors": 5,
+      "wall": 11907753,
+      "accent": 1927573,
+      "text": "商店街",
+      "placement": "estimated"
+    },
+    {
+      "priority": "S",
+      "frame": "H04",
+      "section": "成城学園前至祖師ヶ谷大蔵",
+      "side": "左",
+      "appearance": "米黄退台公寓，阶梯屋顶、小方窗、长阳台和树影",
+      "candidate": "bldg_7a3ec832-7ea8-4783-8915-2e147eb67eb0",
+      "m": 11219,
+      "form": "terrace",
+      "x": 43,
+      "base": -1.2,
+      "width": 73,
+      "depth": 19,
+      "height": 32,
+      "floors": 10,
+      "wall": 14339759,
+      "accent": 15261643,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "E07",
+      "section": "祖師ヶ谷大蔵站前",
+      "side": "右",
+      "appearance": "深灰色板楼，整面阳台横带，一端实墙和外露楼梯",
+      "candidate": "bldg_2fbafba9-c4a6-4a75-96e5-a98e7e5a46b4",
+      "m": 10763,
+      "form": "stairs",
+      "x": -35,
+      "base": -6,
+      "width": 37,
+      "depth": 26,
+      "height": 31,
+      "floors": 10,
+      "wall": 7499366,
+      "accent": 11315613,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "E08",
+      "section": "祖師ヶ谷大蔵站前",
+      "side": "左",
+      "appearance": "横向白底黑字红端屋顶招牌，可读ゴードン祖師谷店",
+      "candidate": "bldg_2213ffef-45e3-4610-a11a-906afd9f8fd3",
+      "m": 10790,
+      "form": "billboard",
+      "x": 31,
+      "base": -6.6,
+      "width": 34,
+      "depth": 17,
+      "height": 10,
+      "floors": 2,
+      "wall": 12040115,
+      "accent": 12526125,
+      "text": "ゴードン祖師谷店",
+      "placement": "estimated",
+      "badge": "616"
+    },
+    {
+      "priority": "A",
+      "frame": "H03",
+      "section": "祖師ヶ谷大蔵至千歳船橋",
+      "side": "左",
+      "appearance": "白色外框，深灰竖柱交替，错列半透明绿玻璃阳台",
+      "candidate": "bldg_d033d306-f42f-45b3-86dc-3eeb6ce0ed56",
+      "m": 9768,
+      "form": "offset",
+      "x": 36,
+      "base": -8.6,
+      "width": 66,
+      "depth": 23,
+      "height": 20,
+      "floors": 6,
+      "wall": 13684418,
+      "accent": 4294521,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "S",
+      "frame": "H01",
+      "section": "千歳船橋出站",
+      "side": "右",
+      "appearance": "蓝绿反射幕墙、黑色密竖梃、弧形转角和竖向白字，参照E11",
+      "candidate": "bldg_92847740-9454-4258-9c25-8d5e93ac83e1",
+      "m": 9093,
+      "form": "curtain",
+      "x": -29,
+      "base": -8.8,
+      "width": 30,
+      "depth": 10,
+      "height": 19,
+      "floors": 6,
+      "wall": 2505803,
+      "accent": 3695737,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "F01",
+      "section": "経堂站前",
+      "side": "左",
+      "appearance": "弧形商业立面、外露楼梯及白色拱廊",
+      "candidate": "bldg_9ae9bc09-0250-4fcd-81af-3ea4bcfe198d",
+      "m": 8105,
+      "form": "arcade",
+      "x": 58,
+      "base": -7.7,
+      "width": 92,
+      "depth": 38,
+      "height": 22,
+      "floors": 5,
+      "wall": 14671058,
+      "accent": 9410972,
+      "text": "",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "H02",
+      "section": "経堂至豪徳寺",
+      "side": "左",
+      "appearance": "低层白色场馆，屋面弧形金属包边，红色字标",
+      "candidate": "bldg_1bf6acb4-a62b-43fa-9045-673f96368e0a",
+      "m": 7727,
+      "form": "hall",
+      "x": 52,
+      "base": -9.4,
+      "width": 55,
+      "depth": 39,
+      "height": 18,
+      "floors": 3,
+      "wall": 15000026,
+      "accent": 11679819,
+      "text": "SPORTS",
+      "placement": "estimated"
+    },
+    {
+      "priority": "A",
+      "frame": "F03",
+      "section": "経堂至豪徳寺",
+      "side": "左",
+      "appearance": "长板住宅，灰白色层板与浅青玻璃阳台，深色端墙",
+      "candidate": "bldg_dd36a687-c3a6-42f4-b07b-e4423ba18db7",
+      "m": 7637,
+      "form": "slab",
+      "x": 46,
+      "base": -9.3,
+      "width": 68,
+      "depth": 14,
+      "height": 34,
+      "floors": 11,
+      "wall": 7888468,
+      "accent": 9877684,
+      "text": "",
+      "placement": "estimated"
+    }
+  ],
+  "styles": [
+    [
+      "A01–A22",
+      "向ヶ丘遊園—登戸",
+      "平交道边低层商业、窄店面与中高层集合住宅并存，靠登戸一侧逐渐被高架与列车遮挡。"
+    ],
+    [
+      "A23–A34",
+      "喜多見—成城学園前",
+      "站棚弧顶、浅米色外廊楼，进入路堑后主要可见挡墙和近处树冠。"
+    ],
+    [
+      "B03–B15",
+      "成城学園前—祖師ヶ谷大蔵",
+      "米灰退台住宅、树木、白色连续阳台，夹杂坡屋顶。"
+    ],
+    [
+      "B19–B41",
+      "祖師ヶ谷大蔵—千歳船橋",
+      "低层坡屋顶和灰白平屋顶混合，间有深色阳台、外楼梯和浅绿玻璃栏板。"
+    ],
+    [
+      "C03–C18",
+      "千歳船橋—経堂",
+      "近站先见玻璃幕墙，再是平直窗带和灰褐公寓；防音墙上方多露出上层和屋顶。"
+    ],
+    [
+      "C22–C44",
+      "経堂—豪徳寺—梅ヶ丘",
+      "场馆与长板住宅过渡到零散小楼、坡屋顶、屋顶设备；站棚比远处房屋更显眼。"
+    ],
+    [
+      "C45–C50",
+      "梅ヶ丘至洞口",
+      "混凝土墙逐渐抬高，住宅只剩上几层和檐口。"
+    ],
+    [
+      "D01–D24、G01–G13",
+      "東北沢出洞—代々木上原",
+      "金属防音墙、透明上屏、跨线钢架与并行列车遮挡较多；接近车站才露出米色住宅和树丛。不可据此推断遮挡后的门窗。"
+    ]
+  ],
+  "districts": [
+    {
+      "id": "A01–A22",
+      "start": 15308,
+      "end": 15892,
+      "palette": [
+        13023654,
+        11315880,
+        14012097,
+        12361878,
+        11974577
+      ],
+      "accent": 3634580,
+      "shop": 0.18,
+      "balcony": 0.36,
+      "ribbon": 0.27
+    },
+    {
+      "id": "A23–A34",
+      "start": 11656,
+      "end": 12841,
+      "palette": [
+        13944232,
+        13092537,
+        12368038,
+        14801359
+      ],
+      "accent": 10529962,
+      "shop": 0.09,
+      "balcony": 0.63,
+      "ribbon": 0.13
+    },
+    {
+      "id": "B03–B15",
+      "start": 10626,
+      "end": 11656,
+      "palette": [
+        14668212,
+        14008986,
+        12431515,
+        12891557
+      ],
+      "accent": 14868180,
+      "shop": 0.08,
+      "balcony": 0.74,
+      "ribbon": 0.12
+    },
+    {
+      "id": "B19–B41",
+      "start": 9204,
+      "end": 10626,
+      "palette": [
+        10985099,
+        14012873,
+        9601918,
+        12499634
+      ],
+      "accent": 5805196,
+      "shop": 0.07,
+      "balcony": 0.59,
+      "ribbon": 0.19
+    },
+    {
+      "id": "C03–C18",
+      "start": 8037,
+      "end": 9204,
+      "palette": [
+        9668993,
+        12633025,
+        14276038,
+        10986402
+      ],
+      "accent": 5469318,
+      "shop": 0.17,
+      "balcony": 0.32,
+      "ribbon": 0.54
+    },
+    {
+      "id": "C22–C44",
+      "start": 6400,
+      "end": 8037,
+      "palette": [
+        13222313,
+        14210511,
+        11769734,
+        13816778
+      ],
+      "accent": 9415858,
+      "shop": 0.07,
+      "balcony": 0.52,
+      "ribbon": 0.25
+    },
+    {
+      "id": "C45–C50",
+      "start": 5800,
+      "end": 6400,
+      "palette": [
+        13158333,
+        11576728,
+        11053481,
+        13813946
+      ],
+      "accent": 10198165,
+      "shop": 0.04,
+      "balcony": 0.24,
+      "ribbon": 0.13
+    },
+    {
+      "id": "D01–D24、G01–G13",
+      "start": 3700,
+      "end": 4250,
+      "palette": [
+        13021842,
+        13945012,
+        12236987,
+        14736334
+      ],
+      "accent": 8419696,
+      "shop": 0.05,
+      "balcony": 0.29,
+      "ribbon": 0.08
+    }
+  ],
+  "screens": [
+    [
+      3710,
+      3960,
+      1,
+      3.65,
+      0
+    ],
+    [
+      3960,
+      4100,
+      1,
+      3.4,
+      1.1
+    ],
+    [
+      4000,
+      4135,
+      -1,
+      2.7,
+      1.3
+    ],
+    [
+      6240,
+      6300,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      6520,
+      6930,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      7180,
+      7910,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      8160,
+      9080,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      9330,
+      10490,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      10740,
+      11150,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      12390,
+      12720,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      12960,
+      13700,
+      1,
+      2.4,
+      0.28
+    ],
+    [
+      13940,
+      14340,
+      1,
+      2.4,
+      0.28
+    ]
+  ]
+}

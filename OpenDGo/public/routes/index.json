@@ -1,0 +1,15 @@
+{
+  "default": "odakyu",
+  "routes": [
+    {
+      "id": "odakyu",
+      "scene": true,
+      "title": "小田急小田原線"
+    },
+    {
+      "id": "sdk-check",
+      "scene": false,
+      "title": "SDK 测试线"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "opendgo-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "route:review": "npm run route:pack && npm run build && node route-sdk/route/review.mjs",
+    "route:new": "node route-sdk/create.mjs",
+    "route:pack": "node route-sdk/pack.mjs",
+    "route:install": "node route-sdk/install.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run check && node route-sdk/check.mjs && node OpenDGo/src/drive.test.mjs"
+  },
+  "dependencies": {
+    "3d-tiles-renderer": "^0.5.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "playwright-core": "^1.66.0",
+    "rolldown": "^1.5.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,130 @@
+# B 线数据准备
+
+在项目根目录执行。保持 Mac 开盖联网，运行 oMLX。无需 Google key，外部请求仅用于获取官方地理数据及其托管的分块。Qwen 只请求本机 127.0.0.1:11434。已安装 Python 环境 route-sdk/.venv，本次增加 DracoPy 2.2.0、pyproj 3.8.0 和 mapbox-vector-tile 2.3.0。
+
+```bash
+./scripts/expand-route.sh start
+./scripts/expand-route.sh status
+./scripts/expand-route.sh log
+```
+
+Ctrl+C 只退出 log。要停止后台任务，先核对 ps -p "$(cat Routes/odakyu/output/route/worker.lock)" -o pid,command 显示 route-sdk/route/run.py，再运行 kill -TERM "$(cat Routes/odakyu/output/route/worker.lock)"。重新执行相同参数可续跑。原始下载按 URL 缓存，未完成的单个文件重新下载。几何按分块、DINO 按约 3 公里段、Qwen 按图片和提示词复用。聚类重新计算。锁防止多任务写入同一目录。若已停止且状态没有 complete，查看 run.log 末尾。partial 时查 errors.json 后原命令重跑。不要同时运行旧的分析任务。
+
+默认项目为新宿至向ヶ丘遊園（平日 07:48 各駅停車），含登户。旧段沿用 Routes/odakyu/output/buildings 和 package/buildings。新增数据默认起点 3.7 km，终点为 N02 向ヶ丘遊園站中心（15.8918 km），半径 180 m，三路下载，最多 100 个有纹理对象做本地 Qwen 处理。可用 --from-km 3.7 --to-km 16 --radius 180 --jobs 3 --qwen 0 限定区间或仅使用已有推理缓存。--from-km 0 可重新覆盖已有段。--plan-only 只生成索引计划，--no-gsi 关闭轮廓补充。站点按线路投影得到，里程为几何长度，非运营里程。short-service.json 关联两批数据，short-stations.json、short-route.json 为短区间，stations.json 和 route.json 保留全线参考。previous_qwen 是旧段库中结果量，extension_cache_hits 是新增区间的缓存命中数，selected_cached 是选中样本中的命中数，new_qwen 是本次新增推理成功数。--to-km 83 可恢复到小田原。只生成平面路线，不要把 route.json 的 XZ 当成 XYZ。
+
+Routes/odakyu/output/route 下 plan.csv 是索引初筛，plan.json 列出所选区间候选 URL。current.json 指向最近一次非计划运行的子目录。子目录内 coverage.csv 为每 500 米实测统计，inventory.json 为原始对象，catalog.json 为聚类和 Qwen 结果，S-review.json 是候选，missing.json 为 60 米内未展开立面或 Qwen 全部未知的补拍线索。tiles 保存仅几何 GLB，facades 保存分析图，records 保存分块结果。ranges 为墙面 0 或屋顶等 1、三角形起始序号和数量。目录按米数及半径命名。分块保留端点附近的重叠对象，按目录中 catalog.json 的建筑 ID 去重。基于旧工程的近似高程偏移，仅用于准备数据，尚未校准全线轨面及建筑净空。
+
+PLATEAU 按行政区优先选择 LOD2，无可用索引时尝试 LOD1。无建筑记录的 500 m 段另取 GSI 实验矢量图中的多边形片段，保存为 footprints.json，ringsXZ 为新宿原点东、南坐标，height 为 null。瓦片边缘可能重复或截断，不计为独立三维建筑。楼高和纹理不可据此推定。没有修改游戏 public 目录。S 级清单不自动提交。
+
+数据来源及加工记录：
+- 国土交通省 国土数値情報 鉄道データ 令和5年 https://nlftp.mlit.go.jp/ksj/gml/data/N02/N02-23/N02-23_GML.zip ，小田原線筛选与站点投影。
+- 国土交通省 PLATEAU https://docs.plateauview.mlit.go.jp/datasets/3d-tiles/ ，分块筛选、局部 ENU 转换、墙面展开和几何提取。
+- 国土地理院 ベクトルタイル提供実験 https://www.gsi.go.jp/johofukyu/johofukyu40039.html ，experimental_bvmap 建筑轮廓筛选及坐标转换。
+
+## 离线正射影像与地物
+
+需要当前项目的 N02、DEM 缓存、建筑清单和打包轨迹。下列命令从仓库根目录执行。超分专用 OpenCV 单独安装，避免替换分析环境中的 OpenCV。运行模拟器无需安装模型或 Python。
+
+```bash
+mkdir -p route-sdk/models
+uv pip install --python route-sdk/.venv/bin/python --target route-sdk/models/sr-python --no-deps opencv-contrib-python-headless==4.12.0.88
+curl -fL https://raw.githubusercontent.com/Saafke/FSRCNN_Tensorflow/master/models/FSRCNN_x2.pb -o route-sdk/models/FSRCNN_x2.pb
+route-sdk/.venv/bin/python route-sdk/route/ortho.py
+route-sdk/.venv/bin/python route-sdk/route/ground.py
+npm run route:pack
+npm test
+```
+
+- ortho.py 从国土地理院 seamlessphoto 取 z17 正射影像，同时缓存 z16 experimental_bvmap 矢量。以铁路中心线为基准选择半径约 240 米的相交瓦片，保留洞口缓冲区。网络中断后可重复执行。
+- ground.py 用双边滤波抑制压缩噪声，再用 FSRCNN 做亮度通道 2 倍超分，混入部分双三次插值结果抑制锐化伪影。矢量轮廓约束水面、道路、铁路和屋顶。车影没有作为车辆实例提取。绿色区域按距离变换估计候选树冠，排除轨旁和楼体，点位与树高仅为场景估算。
+- 两套建筑清单复用 package/ground。每个 GLB 带局部 ENU 网格及 JPEG，地图瓦片沿共享边界采样。source/data/planting.json 由场景入口导入。output/route/ground/compare.jpg 对比输入放大和最终底图。coverage.json 每行为瓦片 X、Y、植被像素、水面像素、道路掩膜像素、候选植株数。
+- 地图数据与模型权重的使用条件各自独立。发布时请保留来源说明并按国土地理院的规定核对离线再分发用途。
+
+## 三维街景
+
+先完成上面的轨迹、正射影像和地形生成。线路根目录由 opendgo.json 或 OPENDGO_PROJECT 指定。修改轨迹后需要同步重建地形，避免不同版本的网格与街道错位。只改街景规则时执行下面三步，不需要重跑建筑识别。
+
+```bash
+route-sdk/.venv/bin/python route-sdk/route/streets.py
+npm run route:pack
+npm test
+```
+
+1. 在 source/data/streets.config.json 设定生成半径、分块长度、起点、行车侧、杆距与车距。单位为米。clearance 每行为生效里程、左界和右界，横向向右为正。reserved 按起点、终点和距轨道的最大距离保留既有手工场景，skip 按起终点跳过隧道及水域。
+2. 编译器读取国土地理院 experimental_bvmap 的道路中心线和边线，以地面 GLB 三角形插值铺路。按宽度、纵坡、建筑和水域避让规则推算静态车辆、杆位与跨度。无可用连线的点生成路灯。近处绿化使用 seamlessphoto 颜色掩膜和连通域估计。输出 package/streets 下的 JSON、source/data/streets.json 和 output/route/streets/summary.json。统计中的 metres 是全部道路片段的累计长度，poles 包含独立路灯。
+3. project.json 添加 "streets": "source/data/streets.json" 以开启线路包校验。场景入口调用 route-sdk/railway/Streets.ts 的 streets，传入索引、分块目录绝对 URL、轨道 frame 和 2×2 透明树叶图集。每帧用轨道米数调用返回的更新函数。分块编号为里程除以 chunk 向下取整，仅索引内分块生效。参考 Routes/odakyu/source/scene.ts。
+4. 可选的 waiting、lines 和 verges 提供局部画面校准，字段顺序见 Routes/odakyu/source/data/streetDetails.ts。高度相对于轨道参考线，waiting 的车道偏移在左行道路取正。局部校准直接在运行时添加，需手动检查和既有模型的间距。只改这份校准时重新运行打包和测试即可。
+
+## 建筑净空、立面与地下区间
+
+轨迹入口导出 envelope(m)，返回左界、右界、相对轨道的最低和最高保护高度。railway/Envelope.ts 的 trackLanes 与渲染器共用股道布局、并线和站台展宽。按米采样生成 work/buildings/envelope.json。发布时对调整落地高度后的建筑做平面凸包与连续净空四边形相交测试，并检查竖向重叠。考虑了站台、站房、高架桥墩、地道和隧道，边界仍是模拟用估值。局部侵入时跳过整栋，凹形轮廓可能被保守排除。
+
+在项目根目录运行，依赖已采集的原始瓦片、清单和地面数据。使用 OPENDGO_PROJECT 切换线路。
+
+```bash
+npm run route:pack
+# 仅对缺少 wallIndices 且还没有 face-links.json 的旧缓存执行一次
+route-sdk/.venv/bin/python route-sdk/route/recover_faces.py
+route-sdk/.venv/bin/python route-sdk/route/publish.py
+node route-sdk/route/audit.mjs
+npm test
+npm run build
+node route-sdk/check.mjs dist/routes
+```
+
+新采集直接记录展开图对应的墙面三角形。旧缓存恢复程序在临时目录重放解码，并验证全部墙面顶点与顺序一致后输出 face-links.json。保持原始 catalog.json 不变。发布时按面读取布局，只在首面采用模型给出的行列数，其他面使用各自的检测结果。聚类中至少两个有效材质标签且同一材质过半时，才允许用它补充缺失材质。扩展墙面 GLB 中 extras.styles 每行包含结束三角形编号（不含）、建筑用途、层数。extras.facades 由面在导出后的三角形编号索引。立面细节在运行时由 railway/Buildings.ts 生成。
+
+当前批次目录由 output/route/current.json 指向。published.json 保存剔除与绑定信息，render-audit.json 在 Node 24 上用实际 GLB 和生成器统计窗户实例。bound 表示直接有 Qwen 布局或材质依据，fallback 仅有其他立面分析参数，unknown 使用基础几何及用途生成，clearance 因净空剔除。profileWindows 只统计带立面参数的三角形上的窗户，不代表每扇窗都经过实测。
+
+railway/Tunnel.ts 的衬砌使用按米连续的纹理坐标。调用 corridor 时提供 concrete 重复纹理及 shield 区间（运行里程米）。仅在非站台、快慢线分层的盾构区间启用单线弧形衬砌，其他地下区间保留矩形结构。修改计划里程后先经线路的 distance 换算。小田急的盾构区间依据上行 POV 估计，未经过工程测量。
+
+## POV 拼图初筛
+
+在根目录运行 `route-sdk/.venv/bin/python route-sdk/route/pov_scout.py Routes/odakyu/source/data/pov-scout.json`。读取项目 video 字段指向的本地文件，不调用模型。每页 ranges 填起始秒、结束秒（不含）、步长秒，crops 填秒数和左右归一化坐标，vertical 为上下归一化坐标。结果保存在 output/route/pov-scout，index.json 将每格对应到视频帧。先看总览，再为重要目标添加局部裁切页。保留已有页名和格子顺序，避免观察记录错位。pov-observations.json 为本次人工复核清单，脚本不覆盖。上行画面左右与下行线路方向相反。建筑中心投影里程与拍摄时列车里程不同，候选需要多帧配准后才能写入场景。
+
+## 街区参数与独立地标
+
+project.json 的 observations 指向线路观测配置。小田急示例在 Routes/odakyu/source/data/pov-observations.json。街区按建筑中心对应的下行里程分配，start 含起点，end 不含终点。palette、accent 为十进制 RGB。shop、balcony、ribbon 为按用途选取的风格权重，属于美术估值。优先应用有效的逐墙分析数据。分区索引写入 GLB 的 extras.styles 第四列，未匹配时为 -1。
+
+每个独立模型对应唯一 frame 和一个需要从普通建筑层排除的 candidate。m 为轨道弧长，x 向行车右侧为正，base 为相对轨道的落地高度。三维模型以地面中心为原点，局部 +Z 朝向轨道，+Y 朝上。width 沿轨道，depth 垂直轨道。placement 为 estimated 表示还没有完成多视图测量。优先级 S 暂时用 SDK 代理。screens 每行为起终里程、侧别、实板高度和透明上屏高度。
+
+场景通过 railway/Landmarks.ts 中的 landmarks 挂载，每帧传入列车里程更新可见范围。修改候选或街区后应同时重建场景及瓦片，避免重复楼体。
+
+```bash
+npm run route:pack
+route-sdk/.venv/bin/python route-sdk/route/publish.py
+node route-sdk/route/audit.mjs
+npm test
+npm run build
+node route-sdk/check.mjs dist/routes
+```
+
+使用前一节的拼图索引运行 `route-sdk/.venv/bin/python route-sdk/route/landmark_refs.py`，只给 S 级准备原始帧、裁剪图与坐标说明。输出在 output/route/Astra 内，无需上传原视频。替换后的模型需要重新检查占地、侧别和轨道净空。
+
+## 上行 POV 校正
+
+先安装根目录 npm 依赖、本机 Chrome 和 route-sdk/requirements.txt 中的 Python 依赖。默认使用 route-sdk/.venv/bin/python，可用 PYTHON 指定解释器。项目须已在 OpenDGo 注册，含打包后的 PLATEAU 路线及本地原片。默认项目取自 opendgo.json，可用 OPENDGO_PROJECT 指向其他线路目录。
+
+```bash
+npm run route:review
+route-sdk/.venv/bin/python route-sdk/route/test_survey.py
+```
+
+这条命令会重新打包线路、构建游戏、读取本地建筑目录、提取缺口帧，再启动临时 Vite 预览和本机 Chrome。每幅截图为 640 × 360，关闭游戏 UI。原片保持 16:9 与原始方向。查看线路目录下的 output/route/compare/sim/index.html、pairs.pdf 和 index.json。原片、截图和报告不会打入 Pages。历史对照可在重跑前复制 sim 到另一个目录。若更换原片，应同时更换 output/route/compare 缓存目录。
+
+### 配置和定位
+
+1. 在 project.json 里用 video 指向原片、review 指向校准 JSON、observations 指向场景引用的建筑表，可用 reviewBoxes 指向可见立面框。样例在 Routes/odakyu/source/data/pov-alignment.json 和 pov-boxes.json。当前接口支持恒定帧率、上行里程递减至零。package/route.json 需包含 pov 段，以及与视频相符的 duration、offset 和 metres 文件名。
+2. anchors 为按时间递增的 [原片秒数, 实际样条米数]，用站台边、洞口、桥头和道口定位，区间内线性插值。legacy 可拼接已有逐帧里程表。checkpoints 是复查秒数。verticalFov 为垂直角度，pitch 为弧度，height 相对线路参考面。线路模块导出 reviewOffset(m) 返回横向及垂直偏移，并把它附在场景更新函数上。相机与光流共用该轨迹。切换股道还要在场景中添加对应渡线。
+3. survey.py 读取 output/buildings/catalog.json 及 output/route/current.json 指向的 catalog.json。默认 binM 为 100 米，radiusM 为 180 米。区段里有 PLATEAU 建筑就保留几何，包括无纹理的建筑。隧道不补建。其余区段从进入缺口的第一帧开始采样，按相邻两站间距选择周期。shortM 默认为 1000 米，短区间每 5 秒，长区间每 10 秒。三个参数均可在 review JSON 里修改。统计依据为建筑中心，空档也可能是河面或空地。
+4. 核对 gaps 中的原始帧，框出同一静止立面，避开天空、字幕、列车、树冠和电线。box 为归一化 [左,上,宽,高]，t 为原片秒数。默认与前 0.4 秒的帧做双向 LK 光流，dt 可调。将两帧像素反投影到相机射线，在水平面交会，按线路法向求可见墙面的 faceX。检查 gaps/survey.json 中的内点数、离散度和所在区段。短基线、弱视差、散乱跟踪均不写入。
+5. 只有确认可见且落入无数据段的候选才可补建。给相应框增加 approved 为 true 和 site 对象。site 使用 observations.landmarks 同样的 frame、form、priority、section、appearance、side、width、depth、height、floors、base、wall、accent、text 字段。frame 为唯一编号，尺寸和基底为米，颜色为十进制 RGB。无 candidate。脚本用可见墙面和半进深估计建筑中心，不推断背面或楼层。仅 S 级导出给 Astra。场景需使用 SDK 的 landmarks 渲染器，work/buildings 下要有 pack 导出的 review、route 和 envelope JSON。
+
+```bash
+# 默认只做诊断。显式 --apply 才会修改已批准且通过净空检查的建筑表
+route-sdk/.venv/bin/python route-sdk/route/survey.py --boxes Routes/odakyu/source/data/pov-boxes.json
+route-sdk/.venv/bin/python route-sdk/route/survey.py --boxes Routes/odakyu/source/data/pov-boxes.json --apply
+npm run route:review
+```
+
+复查时先看轨道消失点、站台起止、左右股道和坡度，再看屋顶、墙体及窗格。若同一帧两侧地物都提前出现，先检查锚点和镜头。只有单体有偏差时再改该建筑参数。没有可靠证据的物体留空。脚本不会自动识别所有建筑或独立完成视觉验收。

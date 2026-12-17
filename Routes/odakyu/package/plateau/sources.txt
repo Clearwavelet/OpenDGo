@@ -1,0 +1,61 @@
+OdakyuGo | 新宿 → 向ヶ丘遊園
+本地数据说明 / 出典・加工内容
+
+国土交通省 Project PLATEAU 3D都市モデル（東京都新宿区・渋谷区、2025年度）を加工して作成。
+https://www.mlit.go.jp/plateau/
+https://docs.plateauview.mlit.go.jp/datasets/3d-tiles/
+新宿区 https://assets.cms.plateau.reearth.io/assets/00/bed0bd-f882-4cde-b942-21d0f8d2ddc2/13104_shinjuku-ku_pref_2025_citygml_1_op_bldg_3dtiles_13104_shinjuku-ku_lod2/tileset.json
+渋谷区 https://assets.cms.plateau.reearth.io/assets/16/b016d3-42ef-4428-ad99-d229310b39fd/13113_shibuya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13113_shibuya-ku_lod2/tileset.json
+
+新宿至代代木上原段 LOD2 数据集按建筑包围盒中心距铁路中心线 350 m 筛选，排除侵入轨道净空的建筑。
+坐标转换至新宿局部坐标系，调整基底，重组为 118 个 GLB。
+仅保留建筑几何。已移除所有原始影像、窗格图集和 UV。沿线窗体、挑檐和近景构件为模拟生成，非测绘产品。
+
+地理院タイル（国土地理院）「標高タイル DEM5A」を加工して作成。
+https://maps.gsi.go.jp/development/ichiran.html
+https://cyberjapandata.gsi.go.jp/xyz/dem5a/{z}/{x}/{y}.txt (z15)
+地形经重采样、裁剪和线路附近净空调整，垂直基准按局部近似处理。已移除地面航片。
+
+国土数値情報「鉄道データ」（国土交通省、令和5年）を加工して作成。
+https://nlftp.mlit.go.jp/ksj/gml/data/N02/N02-23/N02-23_GML.zip
+轨道平面线形经平滑，纵坡参考地形拟合。桥梁、轨道、接触网均为模拟生成。
+
+POV 参考版
+依据用户提供的 odakyupov.mp4 上行画面约 01:36:50–01:42:40 反向估算沿线布置。
+现有新宿至代代木上原段另建 59 栋近景建筑及 5 座车站的可见结构。
+其中 42 栋重新设计了沿轨立面与两侧端墙，另有 17 栋根据沿线建筑类型补景。
+局部外观参考上行录像，背面、遮挡部分与多数背景窗位是估算。
+移除了与近景场景重叠的 PLATEAU 对象。楼高、进深、颜色、桥位和股道按画面近似。
+视频未打包，未使用视频帧作为贴图。信号、列车、道岔均为布景。
+
+首公里精修版 · 新宿至南新宿
+参考 odakyupov.mp4 上行视频 6045 至 6184 秒。逐帧轨面光流结合车站及道口锚点估计里程。
+按原片局部外观设计程序材质和几何，包含示意性重绘的历史壁画、导向牌和建筑立面。
+对照模式从本地文件读取视频。运行包不含原片。模型布局、里程、站台长度和道岔并非实测。
+
+Natural materials and sky · Poly Haven · CC0
+Panorama converted to JPEG. Leaf and grass maps composited into an alpha atlas.
+https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky — Greg Zaal, Jarod Guest
+https://polyhaven.com/a/japanese_zelkova_bark — Charlotte Baglioni
+https://polyhaven.com/a/island_tree_02 — Rob Tuytel, Rico Cilliers
+https://polyhaven.com/a/grass_medium_01 — Rob Tuytel, Rico Cilliers
+https://polyhaven.com/a/concrete_wall_004 — Dario Barresi, Charlotte Baglioni
+https://polyhaven.com/a/rocky_gravel — Dario Barresi, Dimitrios Savva
+
+代々木上原 → 向ヶ丘遊園
+国土交通省 Project PLATEAU を加工。渋谷区・世田谷区・狛江市・川崎市多摩区の建物形状を使用。
+壁面分析来自局部可用的摄影纹理，运行包不含原始建筑摄影贴图。
+国土地理院 標高タイル DEM5A・DEM10B を加工。地表標高と推定の軌道高さは異なります。
+https://cyberjapandata.gsi.go.jp/xyz/dem/{z}/{x}/{y}.txt (z14)
+代々木上原〜梅ヶ丘 縦断図（第5頁）を参考にした模式的な勾配と地下構造。
+https://www.gaisokkyo.jp/doromanage/wp-content/uploads/2020/07/32_007_Tokyo_Odakyu.pdf#page=5
+https://www.jrtt.go.jp/corporate/public_relations/magazine/asset/no57.pdf#page=27
+上行映像 5090〜5760 秒を抜粋参照。下り各駅停車の軌道、分岐器・駅構造は推定。
+
+地表影像・植生　地理院タイル（国土地理院）を加工して作成
+全国最新写真（シームレス）およびベクトルタイル提供実験。地表に投影し、ノイズ低減、2倍超解像、色調補正を実施。樹木配置は推定。
+https://maps.gsi.go.jp/development/ichiran.html
+https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg (z17)
+https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf (z16)
+超解像モデル FSRCNN x2 (Saafke/FSRCNN_Tensorflow)。重みは配布パッケージに含みません。
+https://github.com/Saafke/FSRCNN_Tensorflow

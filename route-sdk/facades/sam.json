@@ -1,0 +1,22 @@
+{
+  "reconstruction": "work/recon",
+  "mesh": "output/odakyu-mesh/corridor.ply",
+  "route": "work/objects/route.json",
+  "stations": "output/colmap-brush/site/metres.json",
+  "plateau": "work/objects/parts.csv",
+  "output": "output/sam-facades/site",
+  "reference": "output/objects/site",
+  "cameraHeight": 3.3,
+  "trackOffset": 4.2,
+  "step": 14,
+  "layers": 3,
+  "pixelPerMetre": 36,
+  "model": "Qwen4-35B-A3B-Uncensored-oQ3e-mtp",
+  "endpoint": "http://127.0.0.1:11434/v1/chat/completions",
+  "sam2": "work/sam2",
+  "registration": {
+    "views": 8,
+    "maxShiftMetres": 0.45
+  },
+  "baseline": "output/facades/site"
+}

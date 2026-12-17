@@ -1,0 +1,12 @@
+numpy
+scipy
+opencv-python
+scikit-learn
+onnxruntime
+shapely>=2
+pyproj
+DracoPy
+mapbox-vector-tile
+trimesh
+Pillow
+scikit-image

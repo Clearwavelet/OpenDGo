@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "sdk-check",
+  "title": "SDK 测试线",
+  "stations": [
+    {
+      "code": "01",
+      "name": "起点",
+      "m": 0
+    },
+    {
+      "code": "02",
+      "name": "终点",
+      "m": 490
+    }
+  ],
+  "speed": 45,
+  "cameraHeight": 2.7,
+  "gauge": 1.067,
+  "alignment": "alignment.json"
+}

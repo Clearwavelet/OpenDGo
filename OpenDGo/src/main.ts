@@ -1,0 +1,378 @@
+import { cabCamera } from './world/CabCamera'
+import { TilesManager } from './world/TilesManager'
+import * as T from 'three'
+import { loadRoute } from './Route'
+import { Service } from './PhysicsEngine'
+import { CabHUD } from './CabHUD'
+import { stopSignal, loadVehicle } from './Vehicle'
+
+async function start() {
+  const scene = new T.Scene()
+  scene.background = new T.Color(0xcddce5)
+  scene.fog = new T.FogExp2(0xd2e1ed, 0.00265)
+  const camera = new T.PerspectiveCamera(53, 1, 0.15, 1150)
+  const renderer = new T.WebGLRenderer({ antialias: true })
+  document.body.append(renderer.domElement)
+  function resize() {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6))
+    renderer.setSize(innerWidth, innerHeight)
+    camera.aspect = innerWidth / innerHeight
+    camera.updateProjectionMatrix()
+  }
+  resize()
+  window.addEventListener('resize', resize)
+  const sun = new T.DirectionalLight(0xffefcf, 2.1)
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1536, 1536)
+  Object.assign(sun.shadow.camera, { left: -44, right: 44, top: 44, bottom: -44, near: 1, far: 230 })
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = 0.045
+  sun.shadow.bias = -0.00018
+  scene.add(sun.target)
+  const sky = new T.HemisphereLight(0xf5fbff, 0xd7d0ce, 1.55)
+  const fill = new T.PointLight(0xffd69a, 0, 25, 1.45)
+  scene.add(sun, sky, fill)
+  const { routes, manifest, frame, length, environment, metres, asset, tiles } = await loadRoute(scene)
+  const { pov, lighting, stations, speed, cameraHeight } = manifest
+  const vehicle = await loadVehicle(scene, frame, length)
+  const game = new Service(stations, manifest.limits ?? [[0, speed]])
+  const signal = stopSignal(scene)
+  const icon = document.createElement('canvas')
+  icon.width = icon.height = 256
+  const ctx = icon.getContext('2d')!
+  ctx.translate(128, 128)
+  ctx.rotate(Math.PI / 4)
+  ctx.shadowColor = '#00bcff'
+  ctx.shadowBlur = 14
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#009bff'
+  ctx.fillStyle = '#96f3ff'
+  for (const x of [-76, 0])
+    for (const y of [-76, 0]) {
+      ctx.fillRect(x, y, 76, 76)
+      ctx.strokeRect(x, y, 76, 76)
+    }
+  const texture = new T.CanvasTexture(icon)
+  texture.colorSpace = T.SRGBColorSpace
+  const marker = new T.Sprite(
+    new T.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.72,
+      depthTest: true,
+      depthWrite: false,
+    }),
+  )
+  scene.add(marker)
+  let exterior = false
+  const sunDirection = new T.Vector3(...(lighting?.sun ?? [-0.73, 1.14, -0.52])).normalize()
+  const survey = !!pov && new URLSearchParams(location.search).has('survey')
+  const renderCab = cabCamera(renderer, camera, frame, lighting?.portal)
+  const maps = tiles ? new TilesManager(tiles, frame, length, scene, camera, renderer) : undefined
+  const el = (id: string) => document.getElementById(id)!
+  const select = el('routes') as HTMLSelectElement
+  for (const route of routes) select.add(new Option(route.title ?? route.id, route.id))
+  select.hidden = routes.length < 2
+  select.value = manifest.id
+  select.onchange = () => {
+    const url = new URL(location.href)
+    url.searchParams.set('route', select.value)
+    location.assign(url)
+  }
+  document.title = 'OpenDGo · ' + manifest.title
+  function title(a = 0, b = stations.length - 1) {
+    const label = (s: string) => {
+      const tag = document.createElement('b')
+      tag.textContent = s
+      return tag
+    }
+    el('route').replaceChildren(
+      label(stations[a].code),
+      '　' + stations[a].name + '　→　' + stations[b].name + '　',
+      label(stations[b].code),
+    )
+  }
+  title()
+  el('pov').hidden = !pov
+  const credit = el('credit') as HTMLAnchorElement
+  credit.textContent = manifest.credit ?? ''
+  credit.parentElement!.hidden = !manifest.credit
+  if (manifest.sources) credit.href = asset(manifest.sources)
+  if (!maps) el('status').textContent = '离线'
+  let failed = false
+  maps?.tiles.addEventListener('load-model', () => {
+    if (!failed) el('status').textContent = 'OpenDGo · 离线'
+  })
+  maps?.tiles.addEventListener('load-error', ({ url }) => {
+    failed = true
+    el('status').classList.add('error')
+    el('status').textContent = '本地模型加载失败'
+    console.error('Missing local tile', url)
+  })
+  let d = 0,
+    paused = survey,
+    last = performance.now()
+  const seek = el('seek') as HTMLInputElement
+  seek.max = String(length)
+  const file = el('file') as HTMLInputElement
+  const video = document.querySelector('video')!
+  const review = el('compare')
+  let index = 0
+  const first = metres.findIndex((x) => x <= (pov?.limit ?? 0))
+  const stop = metres.indexOf(0)
+  function showFrame(i: number) {
+    if (!pov) return
+    paused = true
+    video.pause()
+    index = T.MathUtils.clamp(i, first, stop)
+    d = metres[index]
+    const time = pov.start + index / pov.fps
+    video.currentTime = time + pov.offset + 0.33 / pov.fps
+    el('stamp').textContent =
+      '上行 · ' +
+      new Date(time * 1000).toISOString().slice(11, 19) +
+      ' · ' +
+      String(index % pov.fps).padStart(2, '0') +
+      'f'
+  }
+  function atDistance() {
+    const i = metres.findIndex((x) => x <= d)
+    showFrame(i < 0 ? stop : i)
+  }
+  function closeReview() {
+    d = game.train.distance
+    video.pause()
+    video.onerror = null
+    review.hidden = true
+    title()
+    el('pov').textContent = '对照 POV'
+    seek.max = String(length)
+    URL.revokeObjectURL(video.src)
+    video.removeAttribute('src')
+    file.value = ''
+  }
+  el('pov').onclick = () => (review.hidden ? file.click() : closeReview())
+  file.onchange = () => {
+    if (!pov) return
+    const src = file.files?.[0]
+    if (!src) return
+    video.onloadedmetadata = () => {
+      if (Math.abs(video.duration - pov.duration) > 1) {
+        closeReview()
+        el('status').classList.add('error')
+        el('status').textContent = '请选择完整 ' + pov.file
+        return
+      }
+      seek.max = String(pov.limit)
+      review.hidden = false
+      title(pov.from, pov.to)
+      el('pov').textContent = '返回下行'
+      if (d === 0) showFrame(first)
+      else atDistance()
+    }
+    video.onerror = () => {
+      closeReview()
+      el('status').classList.add('error')
+      el('status').textContent = '视频无法解码'
+    }
+    video.src = URL.createObjectURL(src)
+  }
+  el('prev').onclick = () => showFrame(index - 1)
+  el('next').onclick = () => showFrame(index + 1)
+  seek.oninput = () => {
+    d = seek.valueAsNumber
+    if (!review.hidden) atDistance()
+  }
+  function toggle() {
+    if (!review.hidden) {
+      if (index === stop) showFrame(first)
+    }
+    paused = !paused
+    if (!review.hidden) {
+      if (paused) video.pause()
+      else void video.play()
+    }
+  }
+  el('pause').onclick = toggle
+  el('restart').onclick = () => {
+    if (!review.hidden) {
+      showFrame(first)
+      return
+    }
+    Object.assign(game, new Service(stations, manifest.limits ?? [[0, speed]]))
+    d = 0
+    paused = false
+  }
+  const hud = new CabHUD(
+    game,
+    new URLSearchParams(location.search).get('vehicle') ?? '5000',
+    () => {
+      exterior = !exterior
+    },
+    toggle,
+    () => el('restart').click(),
+  )
+  window.onkeydown = (e) => {
+    if (survey) return
+    if (e.code === 'KeyP' && pov && !e.repeat) {
+      el('pov').click()
+      return
+    }
+    if (!review.hidden) {
+      if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault()
+        if (e.code === 'Space') toggle()
+        else showFrame(index + (e.code === 'ArrowRight' ? 1 : -1))
+      }
+      return
+    }
+    if (e.target instanceof HTMLSelectElement) return
+    const delta = ({ KeyW: 1, ArrowUp: 1, KeyS: -1, ArrowDown: -1 } as Record<string, number>)[e.code]
+    if (delta) {
+      e.preventDefault()
+      if (!paused) game.handle(e.code)
+      return
+    }
+    if (e.code === 'Space') e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'Space') hud.horn()
+    if (e.code === 'KeyR' && !paused) game.correct()
+    if (e.code === 'KeyE') game.set(-9)
+    if (e.code === 'KeyV') exterior = !exterior
+    if (e.code === 'Escape') toggle()
+    if (e.code === 'Enter' && game.phase === 'emergency') {
+      e.preventDefault()
+      game.retry()
+    }
+  }
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.max(0, Math.min(0.08, (now - last) / 1000))
+    last = now
+    const reverse = !review.hidden || survey
+    if (pov && !review.hidden && !paused) {
+      index = T.MathUtils.clamp(
+        Math.floor((video.currentTime - pov.start - pov.offset) * pov.fps),
+        first,
+        stop,
+      )
+      d = metres[index]
+      el('stamp').textContent =
+        '上行 · ' +
+        new Date((pov.start + index / pov.fps) * 1000).toISOString().slice(11, 19) +
+        ' · ' +
+        String(index % pov.fps).padStart(2, '0') +
+        'f'
+      if (index === stop) showFrame(stop)
+    }
+    hud.root.hidden = reverse
+    document.body.classList.toggle('driving', !reverse)
+    if (!reverse) {
+      if (!paused) game.advance(dt, (m) => frame(m).forward.y)
+      d = Math.min(length, game.train.distance)
+      game.train.grade = 1000 * Math.tan(Math.asin(frame(d).forward.y))
+      hud.update(game, paused, exterior)
+    }
+    signal(frame(Math.min(length, game.target.m + 4)), game.signal, !reverse && game.remaining < 700)
+    const daylight = lighting ? T.MathUtils.smoothstep(d, ...lighting.daylight) : 1
+    sun.intensity = 0.35 + 2.48 * daylight
+    const hall = lighting ? 1 - T.MathUtils.smoothstep(d, ...lighting.hall) : 0
+    sky.intensity = 1.03 + 0.72 * hall + 0.48 * daylight
+    sky.color.set(0xd8e8ff).lerp(new T.Color(0xffebc9), hall)
+    fill.position.copy(frame(d + (reverse ? -9 : 9)).at(0.7, 5.65))
+    fill.intensity = hall * 3 + (1 - daylight) * 5
+    const cover = (lighting?.tunnels ?? []).reduce(
+      (v, [a, b]) =>
+        Math.max(
+          v,
+          T.MathUtils.smoothstep(d, a - 8, a + 28) * (1 - T.MathUtils.smoothstep(d, b - 32, b + 4)),
+        ),
+      0,
+    )
+    sun.intensity *= 1 - cover
+    sky.intensity *= 1 - 0.82 * cover
+    fill.intensity += 8 * cover
+    if (scene.fog instanceof T.FogExp2) {
+      scene.fog.color.set(0xd2e1ed).lerp(new T.Color(0x11131a), cover)
+      scene.fog.density = 0.00265 + cover * 0.004
+    }
+    const fov = reverse ? (pov?.verticalFov ?? 53) : 53
+    if (camera.fov !== fov) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    const eye = (m: number) => {
+      m = T.MathUtils.clamp(m, 0, length)
+      const [x, y] = reverse ? (environment.reviewOffset?.(m) ?? [0, 0]) : [0, 0]
+      return frame(m).at(x, y + (reverse ? (pov?.height ?? cameraHeight) : cameraHeight))
+    }
+    const m = reverse && pov ? d + pov.cameraShift : d
+    camera.position.copy(eye(m))
+    if (!reverse && game.train.distance > length)
+      camera.position.addScaledVector(frame(length).forward, game.train.distance - length)
+    const heading = reverse
+      ? eye(m - 3)
+          .sub(eye(m + 3))
+          .normalize()
+      : frame(Math.min(d, length - 6) + 3).forward
+    // Snap the shadow centre in light space to avoid swimming as the cab moves.
+    const target = frame(T.MathUtils.clamp(d + (reverse ? -30 : 30), 0, length)).center
+    const lightDir = sunDirection
+    const across = lightDir.clone().cross(T.Object3D.DEFAULT_UP).normalize()
+    const vertical = across.clone().cross(lightDir)
+    const step = 88 / 1536
+    for (const axis of [across, vertical]) {
+      const along = axis.dot(target)
+      target.addScaledVector(axis, Math.round(along / step) * step - along)
+    }
+    sun.target.position.copy(target)
+    sun.position.copy(target).addScaledVector(lightDir, 112)
+    camera.lookAt(
+      camera.position
+        .clone()
+        .addScaledVector(heading, 30)
+        .add(new T.Vector3(0, reverse && pov?.pitch != null ? 30 * Math.tan(pov.pitch) : -0.92, 0)),
+    )
+    if (!reverse) {
+      const shake = Math.min(1, game.train.speed / 80) * 0.003
+      camera.position.y += shake * (Math.sin((2 * Math.PI * d) / 1.25) + 0.45 * Math.sin(d * 11))
+    }
+    vehicle(d, !reverse && exterior, camera)
+    camera.updateMatrixWorld()
+    marker.visible = !reverse && !exterior && game.remaining <= 300 && game.remaining > 0
+    if (marker.visible) {
+      marker.position.copy(frame(game.target.m).at(0, 2.45))
+      marker.scale.setScalar(Math.min(2.8, 0.54 + game.remaining * 0.038))
+    }
+    environment(d)
+    if (maps) {
+      maps.tiles.group.visible = cover < 0.98
+      if (maps.tiles.group.visible) maps.update()
+    }
+    seek.value = String(d)
+    el('distance').textContent =
+      (d / 1000).toFixed(3) +
+      ' / ' +
+      (reverse && pov ? (pov.limit / 1000).toFixed(2) : (length / 1000).toFixed(2)) +
+      ' km'
+    el('speed').textContent = paused
+      ? '0'
+      : reverse
+        ? String(
+            Math.round(
+              ((metres[Math.max(0, index - 6)] - metres[Math.min(stop, index + 6)]) *
+                (pov?.fps ?? 0) *
+                3.6) /
+                12,
+            ),
+          )
+        : String(speed)
+    el('pause').textContent = d >= length ? '再出发' : paused ? '继续' : '暂停'
+    renderCab(scene, dt)
+  })
+}
+start().catch((error) => {
+  console.error(error)
+  document.getElementById('status')!.textContent = '加载失败 · ' + error.message
+})
