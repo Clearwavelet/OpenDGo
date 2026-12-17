@@ -413,3 +413,41 @@ body.driving aside:not(:has(.error)) {
 #line output {
   position: relative;
 }
+#settings .tools {
+  max-height: calc(100dvh - 105px);
+  overflow: auto;
+  width: min(260px, 80vw);
+}
+#settings label,
+#settings #origin {
+  grid-column: 1;
+}
+#settings label,
+#saveStatus {
+  font-size: 12px;
+}
+#settings #begin {
+  grid-column: 2;
+  grid-row: 3;
+}
+#saveStatus {
+  grid-column: 1/-1;
+  text-align: center;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid #4780a650;
+}
+#settings button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#cab #resume {
+  position: fixed;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 22px;
+  background: #fffffff0;
+  color: #005988;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #1234;
+}

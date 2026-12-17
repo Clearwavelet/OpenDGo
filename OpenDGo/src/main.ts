@@ -82,7 +82,7 @@ async function start() {
     location.assign(url)
   }
   document.title = 'OpenDGo · ' + manifest.title
-  function title(a = 0, b = stations.length - 1) {
+  function title(a = game.origin, b = stations.length - 1) {
     const label = (s: string) => {
       const tag = document.createElement('b')
       tag.textContent = s
@@ -201,8 +201,8 @@ async function start() {
       showFrame(first)
       return
     }
-    Object.assign(game, new Service(stations, manifest.limits ?? [[0, speed]]))
-    d = 0
+    game.startAt(game.origin)
+    d = game.train.distance
     paused = false
   }
   const hud = new CabHUD(
@@ -213,6 +213,16 @@ async function start() {
     },
     toggle,
     () => el('restart').click(),
+  )
+  hud.bindProgress(
+    game,
+    manifest.id + '_' + (new URLSearchParams(location.search).get('vehicle') ?? '5000'),
+    (pause) => {
+      paused = pause
+      exterior = false
+      d = game.train.distance
+      title()
+    },
   )
   window.onkeydown = (e) => {
     if (survey) return

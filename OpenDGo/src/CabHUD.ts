@@ -28,14 +28,86 @@ export class CabHUD {
       o.stop(a.currentTime + 1)
     }
   }
+  private resetFollow = () => {}
   private follow: (position: number) => void
+  bindProgress(game: Service, key: string, onChange: (pause: boolean) => void) {
+    const select = document.querySelector<HTMLSelectElement>('#origin')!
+    game.stops.slice(0, -1).forEach((s, i) => select.add(new Option(s.code + '　' + s.name, String(i))))
+    const status = document.getElementById('saveStatus')!
+    const menu = this.root.querySelector('details')!
+    const load = document.querySelector<HTMLButtonElement>('#load')!
+    const name = 'OpenDGo_v1_' + encodeURIComponent(key) + '='
+    const read = () =>
+      document.cookie
+        .split('; ')
+        .find((c) => c.startsWith(name))
+        ?.slice(name.length)
+    const show = (prefix = '') => {
+      try {
+        const raw = read()
+        load.disabled = !raw
+        if (!raw) {
+          status.textContent = '当前线路与车型暂无存档'
+          return
+        }
+        const data = JSON.parse(decodeURIComponent(raw))
+        status.textContent =
+          prefix +
+          game.stops[data.next].name +
+          ' 方向 · ' +
+          (data.train.distance / 1000).toFixed(2) +
+          ' km · ' +
+          clock(data.time)
+      } catch {
+        status.textContent = '无法读取存档，请检查 Cookie'
+      }
+    }
+    menu.addEventListener('toggle', () => {
+      if (menu.open) show()
+    })
+    const sync = (pause: boolean) => {
+      this.resetFollow()
+      select.value = String(game.origin)
+      onChange(pause)
+      menu.open = false
+    }
+    document.getElementById('begin')!.onclick = () => {
+      game.startAt(select.selectedIndex)
+      sync(false)
+    }
+    document.getElementById('save')!.onclick = () => {
+      try {
+        const value = encodeURIComponent(JSON.stringify(game.snapshot()))
+        const path = new URL('.', location.href).pathname
+        document.cookie =
+          name +
+          value +
+          '; Path=' +
+          path +
+          '; Max-Age=15552000; SameSite=Lax' +
+          (location.protocol === 'https:' ? '; Secure' : '')
+        if (read() !== value) throw Error()
+        show('已保存 · ')
+      } catch {
+        status.textContent = '保存失败，请允许本站使用 Cookie'
+      }
+    }
+    load.onclick = () => {
+      try {
+        game.restore(JSON.parse(decodeURIComponent(read() ?? '')))
+        sync(true)
+      } catch {
+        status.textContent = '存档失效或与当前线路不兼容'
+      }
+    }
+  }
   constructor(game: Service, id: string, view: () => void, toggle: () => void, reset: () => void) {
     const root = this.root
     root.id = 'cab'
-    root.innerHTML = `<div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit"></strong></div>
+    root.innerHTML = `<button id="resume" hidden>已暂停 · 点击继续 / Esc</button><div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit"></strong></div>
  <div class="gauges">${dial('km', 160, '#006597')}${dial('bc', 400, '#9a4905')}<div id="grade"></div></div>
  <div class="arrival"><div id="station"></div><div id="remaining"></div><div id="ruler"><i></i></div><div id="times"></div><div id="notice"></div></div>
- <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="horn">鸣笛 Space</button></div></details>
+ <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><label for="origin">发车站</label><select id="origin"></select><button id="begin">从此站出发</button><button id="save">保存进度</button><button id="load">读取存档</button><output id="saveStatus" aria-live="polite"></output><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="horn">鸣笛 Space</button></div></details>
  <div class="lever"><div id="timetable" aria-label="可拖动时刻表"><div id="line"></div></div><div class="steps">${notches.map((n) => '<button>' + n + '</button>').join('')}</div></div>`
     const scroll = root.querySelector<HTMLElement>('#timetable')!
     const line = root.querySelector<HTMLElement>('#line')!
@@ -81,6 +153,10 @@ export class CabHUD {
     let x = 0,
       start = 0,
       until = 0
+    this.resetFollow = () => {
+      this.following = true
+      until = 0
+    }
     scroll.onpointerdown = (e) => {
       scroll.setPointerCapture(e.pointerId)
       this.following = false
@@ -125,6 +201,7 @@ export class CabHUD {
     })
     on('view', view)
     on('hold', toggle)
+    on('resume', toggle)
     on('reset', reset)
     on('horn', () => this.horn())
   }
@@ -212,6 +289,7 @@ export class CabHUD {
     e('notice').onclick = () => {
       if (!paused) g.correct()
     }
+    e('resume').hidden = !paused
     e('hold').textContent = paused ? '继续 Esc' : '暂停 Esc'
     e('mode').textContent = g.dual ? '双柄' : '单柄'
     e('view').textContent = exterior ? '驾驶 V' : '外观 V'

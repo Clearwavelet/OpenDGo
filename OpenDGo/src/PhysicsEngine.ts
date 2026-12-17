@@ -22,6 +22,33 @@ export class PhysicsEngine {
   grade = 0
   private history = Array<number>(35).fill(0)
   private cursor = 0
+  snapshot() {
+    const { distance, v, notch, brake, history, cursor } = this
+    return { distance, v, notch, brake, history: history.slice(), cursor }
+  }
+  restore(data: ReturnType<PhysicsEngine['snapshot']>) {
+    const { distance, v, notch, brake, history, cursor } = data
+    const validBrake = (x: number) => Number.isFinite(x) && x >= 0 && x <= 4.5
+    if (
+      !Number.isFinite(distance) ||
+      distance < 0 ||
+      !Number.isFinite(v) ||
+      v < 0 ||
+      v > 200 ||
+      !Number.isInteger(notch) ||
+      notch < -9 ||
+      notch > 4 ||
+      !validBrake(brake) ||
+      !Array.isArray(history) ||
+      history.length !== 35 ||
+      !history.every(validBrake) ||
+      !Number.isInteger(cursor) ||
+      cursor < 0 ||
+      cursor >= 35
+    )
+      throw Error('车辆存档无效')
+    Object.assign(this, { distance, v, notch, brake, history: history.slice(), cursor })
+  }
   get speed() {
     return this.v * 3.6
   }
@@ -69,6 +96,105 @@ export class Service {
       this.plans[i] = this.signalPlan(i)
       this.due.push(this.due[i - 1] + (i > 1 ? 8 : 0) + Math.ceil(d / v + v * 1.3 + 10))
     }
+  }
+  origin = 0
+  startAt(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.stops.length - 1) throw Error('起点无效')
+    const fresh = new Service(this.stops, this.limits)
+    fresh.dual = this.dual
+    fresh.origin = index
+    fresh.next = index + 1
+    fresh.train.distance = this.stops[index].m
+    fresh.time = this.due[index] + (index ? 8 : 0)
+    Object.assign(this, fresh)
+  }
+  snapshot() {
+    const {
+      origin,
+      next,
+      time,
+      score,
+      phase,
+      message,
+      dwell,
+      accumulator,
+      waiting,
+      penalty,
+      previousScore,
+      dual,
+      correcting,
+    } = this
+    return {
+      origin,
+      next,
+      time,
+      score,
+      phase,
+      message,
+      dwell,
+      accumulator,
+      waiting,
+      penalty,
+      previousScore,
+      dual,
+      correcting,
+      target: this.target.m,
+      train: this.train.snapshot(),
+    }
+  }
+  restore(data: ReturnType<Service['snapshot']>) {
+    const {
+      origin,
+      next,
+      time,
+      score,
+      phase,
+      message,
+      dwell,
+      accumulator,
+      waiting,
+      penalty,
+      previousScore,
+      dual,
+      correcting,
+    } = data
+    const train = new PhysicsEngine()
+    train.restore(data.train)
+    if (
+      !Number.isInteger(origin) ||
+      origin < 0 ||
+      !Number.isInteger(next) ||
+      next <= origin ||
+      next >= this.stops.length ||
+      this.stops[next].m !== data.target ||
+      train.distance < this.stops[next - 1].m - 5 ||
+      train.distance > data.target + 3000 ||
+      !['ready', 'run', 'dwell', 'done', 'emergency'].includes(phase) ||
+      (phase === 'dwell' && next === this.stops.length - 1) ||
+      (phase === 'done' && next !== this.stops.length - 1) ||
+      ![time, score, dwell, accumulator, penalty, previousScore].every(Number.isFinite) ||
+      time < 0 ||
+      Math.abs(accumulator) > 0.011 ||
+      typeof message !== 'string' ||
+      ![waiting, dual, correcting].every((x) => typeof x === 'boolean')
+    )
+      throw Error('存档与线路不匹配')
+    Object.assign(this, {
+      origin,
+      next,
+      time,
+      score,
+      phase,
+      message,
+      dwell,
+      accumulator,
+      waiting,
+      penalty,
+      previousScore,
+      dual,
+      correcting,
+      train,
+    })
   }
   lineSpeed(m: number) {
     return this.limits.reduce((v, [start, k]) => (m >= start ? k : v), 85)

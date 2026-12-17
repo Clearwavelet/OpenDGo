@@ -81,3 +81,28 @@ for (let i = 0; i < 80000 && trip.phase !== 'done'; i++) {
 }
 assert.equal(trip.phase, 'done')
 console.log('Spline journey', trip.target.name, trip.score)
+
+// Starting midway skips scoring earlier stations. A saved brake command must
+// take effect at exactly the same tick after a cookie round trip.
+const mid = new Service(route.stations, route.limits)
+assert.throws(() => mid.startAt(route.stations.length - 1))
+mid.startAt(10)
+assert.equal(mid.next, 11)
+assert.equal(mid.train.distance, route.stations[10].m)
+assert.equal(mid.time, mid.due[10] + 8)
+assert.equal(mid.score, 0)
+mid.set(4)
+for (let i = 0; i < 80; i++) mid.advance(0.05, () => 0.002)
+mid.set(-5)
+mid.advance(0.043, () => 0)
+const restored = new Service(route.stations, route.limits)
+const cookie = encodeURIComponent(JSON.stringify(mid.snapshot()))
+assert.ok(cookie.length < 3800)
+restored.restore(JSON.parse(decodeURIComponent(cookie)))
+for (let i = 0; i < 12; i++) {
+  for (const service of [mid, restored]) service.advance(0.05, () => -0.003)
+  assert.deepEqual(restored.snapshot(), mid.snapshot())
+}
+assert.throws(() => restored.restore({ ...mid.snapshot(), next: 999 }))
+assert.deepEqual(restored.snapshot(), mid.snapshot())
+console.log('Mid-route start and cookie round trip OK')
