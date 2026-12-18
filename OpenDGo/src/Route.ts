@@ -124,8 +124,19 @@ export async function loadRoute(
     const fleet = Promise.all(
       ['sedan', 'minivan', 'wagon', 'van', 'blue'].map(async (name) => {
         try {
-          return (await new GLTFLoader().loadAsync(new URL('./traffic/' + name + '.glb', location.href).href))
-            .scene
+          // Optional street traffic must never hold up the train or the first frame.
+          const url = new URL('./traffic/' + name + '.glb?v=512', location.href)
+          const response = await fetch(url, { signal: AbortSignal.timeout(30000), priority: 'low' })
+          if (!response.ok) throw Error(String(response.status))
+          const { scene: model } = await new GLTFLoader().parseAsync(await response.arrayBuffer(), url.href)
+          const textures = new Set<T.Texture>()
+          model.traverse((part) => {
+            if (!(part instanceof T.Mesh)) return
+            for (const material of [part.material].flat())
+              for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
+          })
+          for (const texture of textures) renderer.initTexture(texture)
+          return model
         } catch (error) {
           console.warn('Vehicle unavailable', name, error)
           return null
@@ -140,30 +151,6 @@ export async function loadRoute(
       car: manifest.vehicle === 'enoden' ? localCar : undefined,
       data: manifest.scenery ? await json(asset(manifest.scenery)) : undefined,
     })
-    // Traffic models are shared across sections. Upload once before the first drive.
-    progress(2, '准备道路车辆贴图')
-    const textures = new Set<T.Texture>()
-    for (const model of await fleet) {
-      model?.traverse((part) => {
-        if (!(part instanceof T.Mesh)) return
-        for (const material of [part.material].flat())
-          for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
-      })
-    }
-    let uploaded = 0
-    for (const texture of textures) {
-      const img = texture.image
-      if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.width > 1024) {
-        try {
-          texture.image = await createImageBitmap(img, { resizeWidth: 1024, resizeQuality: 'high' })
-          texture.needsUpdate = true
-        } catch {
-          /* Keep the original bitmap on browsers without resize support. */
-        }
-      }
-      renderer.initTexture(texture)
-      progress(2, '道路车辆贴图 · ' + ++uploaded + ' / ' + textures.size)
-    }
   }
   if (manifest.gauge !== undefined) basicTrack(scene, frame, length, manifest.gauge)
   const loader = new GLTFLoader()
