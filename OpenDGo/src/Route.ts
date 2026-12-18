@@ -32,6 +32,7 @@ type Pov = {
 type Manifest = {
   version: 1
   direction?: 'up' | 'down'
+  groundLayers?: string
   wallAtlas?: string
   id: string
   title: string
@@ -75,7 +76,11 @@ async function json<T>(url: string): Promise<T> {
   if (!res.ok) throw Error('无法读取 ' + url)
   return res.json()
 }
-export async function loadRoute(scene: T.Scene) {
+export async function loadRoute(
+  scene: T.Scene,
+  renderer: T.WebGLRenderer,
+  progress: (step: number, label: string) => void,
+) {
   const query = new URLSearchParams(location.search)
   const registry = await json<{
     default: string
@@ -94,6 +99,7 @@ export async function loadRoute(scene: T.Scene) {
   const { stations, speed, cameraHeight, pov } = manifest
   if (manifest.version !== 1 || manifest.id !== id || stations.length < 2 || !(speed > 0 && cameraHeight > 0))
     throw Error('线路包版本或参数无效')
+  progress(1, manifest.title + ' · 读取线位')
   const coords = await json<number[][]>(asset(manifest.alignment))
   if (coords.length < 2 || coords.some((p) => p.length !== 3 || !p.every(Number.isFinite)))
     throw Error('无效的 XYZ 轨迹')
@@ -108,31 +114,56 @@ export async function loadRoute(scene: T.Scene) {
   )
     throw Error('车站里程超出轨迹或顺序错误')
   const frame = makeFrame(curve, length)
+  progress(2, '加载站台与沿线建筑')
   let environment: ((m: number, operation?: { target: number; dwell: number }) => void) & {
     reviewOffset?: (m: number) => number[]
   } = () => {}
   // Only locally installed, explicitly trusted packages can run a procedural scenery module.
   if (entry.scene) {
     const plugin = await import(/* @vite-ignore */ asset('scene.js'))
+    const fleet = Promise.all(
+      ['sedan', 'minivan', 'wagon', 'van', 'blue'].map(async (name) => {
+        try {
+          return (await new GLTFLoader().loadAsync(new URL('./traffic/' + name + '.glb', location.href).href))
+            .scene
+        } catch (error) {
+          console.warn('Vehicle unavailable', name, error)
+          return null
+        }
+      }),
+    )
     environment = plugin.mount(T, { mergeGeometries }, base, scene, {
       frame,
       length,
       manifest,
-      fleet: Promise.all(
-        ['sedan', 'minivan', 'wagon', 'van', 'blue'].map(async (name) => {
-          try {
-            return (
-              await new GLTFLoader().loadAsync(new URL('./traffic/' + name + '.glb', location.href).href)
-            ).scene
-          } catch (error) {
-            console.warn('Vehicle unavailable', name, error)
-            return null
-          }
-        }),
-      ),
+      fleet,
       car: manifest.vehicle === 'enoden' ? localCar : undefined,
       data: manifest.scenery ? await json(asset(manifest.scenery)) : undefined,
     })
+    // Traffic models are shared across sections. Upload once before the first drive.
+    progress(2, '准备道路车辆贴图')
+    const textures = new Set<T.Texture>()
+    for (const model of await fleet) {
+      model?.traverse((part) => {
+        if (!(part instanceof T.Mesh)) return
+        for (const material of [part.material].flat())
+          for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
+      })
+    }
+    let uploaded = 0
+    for (const texture of textures) {
+      const img = texture.image
+      if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.width > 1024) {
+        try {
+          texture.image = await createImageBitmap(img, { resizeWidth: 1024, resizeQuality: 'high' })
+          texture.needsUpdate = true
+        } catch {
+          /* Keep the original bitmap on browsers without resize support. */
+        }
+      }
+      renderer.initTexture(texture)
+      progress(2, '道路车辆贴图 · ' + ++uploaded + ' / ' + textures.size)
+    }
   }
   if (manifest.gauge !== undefined) basicTrack(scene, frame, length, manifest.gauge)
   const loader = new GLTFLoader()

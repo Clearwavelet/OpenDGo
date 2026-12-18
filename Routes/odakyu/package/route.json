@@ -1,6 +1,8 @@
 {
   "version": 1,
   "direction": "down",
+  "groundLayers": "nature/",
+  "scenery": "understory.json",
   "wallAtlas": "nature/walls.png",
   "limits":[[0,45],[905.2,65],[1626.4,70],[2710.6,65],[3589.8,75],[6410.7,85],[10623.8,80],[12839.6,85],[14459.8,75],[15305.9,60]],
   "id": "odakyu",

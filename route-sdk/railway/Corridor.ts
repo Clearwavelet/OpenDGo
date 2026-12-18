@@ -1,3 +1,6 @@
+import { sectionQueue } from './SectionQueue'
+import { platformMaterials } from './Platform'
+import { addStoneDetail } from './StreetMaterials'
 import { tunnelChunk, liningMaterial } from './Tunnel'
 import { trackLanes } from './Envelope'
 import * as T from 'three'
@@ -30,6 +33,7 @@ type Corridor = {
   ground: (s: number, x: number) => number
   shield?: number[][]
   concrete?: T.Texture
+  chips?: T.Texture
   gravel: T.Texture
   gauge?: number
   aerialGround?: boolean
@@ -50,6 +54,7 @@ export function corridor(scene: T.Scene, c: Corridor) {
     new T.MeshStandardMaterial({ metalness: 0.56, roughness: 0.32 }),
     new T.MeshBasicMaterial(),
     new T.MeshStandardMaterial({ map: c.gravel, bumpMap: c.gravel, bumpScale: 0.085, roughness: 0.93 }),
+    ...platformMaterials(),
   ]
   c.gravel.anisotropy = 8
   surfaces[3].onBeforeCompile = (shader) => {
@@ -64,9 +69,11 @@ export function corridor(scene: T.Scene, c: Corridor) {
     `,
     )
   }
+  if (c.chips) addStoneDetail(surfaces[3] as T.MeshStandardMaterial, c.chips)
   const soil = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const groups = new Map<number, T.Group>()
   const materialIndex = (color: number) =>
+    color === 0xc1bfb5 ? 4 : color === 0xe4b443 ? 5 : color === 0x877f77 ? 6 :
     color === lamp ? 2 : color === bed ? 3 : color === rail ? 1 : 0
   const signMaterials = new Map<string, T.MeshBasicMaterial>()
   function sign(name: string, code: string) {
@@ -93,7 +100,7 @@ export function corridor(scene: T.Scene, c: Corridor) {
     return material
   }
   const lanes = trackLanes(c)
-  function build(id: number) {
+  function* build(id: number) {
     const liningChunk = tunnelChunk()
     const group = new T.Group()
     const batches = surfaces.map(() => [] as [T.Matrix4, number][])
@@ -106,6 +113,7 @@ export function corridor(scene: T.Scene, c: Corridor) {
     const begin = c.start + id * 200
     const end = Math.min(c.end, begin + 200)
     for (let s = begin, j = id * 80; s < end - 1e-6; s += 2.5, j++) {
+      if (j % 8 === 0) yield
       const next = Math.min(s + 2.5, end),
         mid = (s + next) / 2
       const a = c.frame(s),
@@ -587,8 +595,16 @@ export function corridor(scene: T.Scene, c: Corridor) {
     liningChunk.finish(group, lining)
     return group
   }
+  const queue = sectionQueue(build, (k, group) => {
+    groups.set(k, group)
+    scene.add(group)
+  })
+  let previous = NaN
   return (m: number) => {
     const id = Math.floor((m - c.start) / 200)
+    if (id === previous) return queue.update()
+    previous = id
+    queue.retain(k => Math.abs(k - id) <= 5)
     for (const [k, g] of groups)
       if (k < id - 5 || k > id + 5) {
         scene.remove(g)
@@ -598,11 +614,11 @@ export function corridor(scene: T.Scene, c: Corridor) {
         })
         groups.delete(k)
       }
-    for (let k = Math.max(0, id - 5); k <= id + 5 && c.start + k * 200 < c.end; k++) {
-      if (groups.has(k)) continue
-      const g = build(k)
-      groups.set(k, g)
-      scene.add(g)
+    for (const delta of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
+      const k = id + delta
+      if (k < 0 || c.start + k * 200 >= c.end || groups.has(k)) continue
+      queue.request(k, Math.abs(delta) <= 1)
     }
+    queue.update()
   }
 }

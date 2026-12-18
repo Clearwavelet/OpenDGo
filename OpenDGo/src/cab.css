@@ -1,9 +1,7 @@
 body header,
 body aside,
 body footer,
-body small,
 body #compare,
-#info summary,
 #cab #tourBar,
 #cab .arrival,
 #cab .lever,
@@ -48,38 +46,6 @@ body button:hover,
 
   border-radius: 14px;
   padding: 12px;
-}
-#info {
-  position: fixed;
-  top: 18px;
-  left: 18px;
-  z-index: 4;
-}
-#info summary {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  list-style: none;
-  border-radius: 50%;
-}
-#info summary::-webkit-details-marker {
-  display: none;
-}
-#info summary:hover,
-#info[open] summary {
-  background: #e0f5ff;
-}
-#info header {
-  display: grid;
-  position: static;
-  margin-top: 8px;
-  gap: 10px;
-  max-width: calc(100vw - 80px);
-}
-#info select {
-  width: 100%;
 }
 .speedFace {
   display: inline-block;
@@ -249,9 +215,15 @@ body button:hover,
 body.driving footer {
   display: none;
 }
-body.driving small {
-  font-size: 10px;
-  padding: 2px;
+#settings #credit {
+  grid-column: 1 / -1;
+  padding: 8px 2px 2px;
+  border-top: 1px solid #4780a650;
+  color: #244b68;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  text-underline-offset: 3px;
 }
 @media (max-width: 1060px) {
   .gauges {
@@ -468,7 +440,7 @@ body.driving aside:not(:has(.error)) {
 }
 #settings #begin {
   grid-column: 2;
-  grid-row: 4;
+
 }
 #saveStatus {
   grid-column: 1/-1;
@@ -492,18 +464,9 @@ body.driving aside:not(:has(.error)) {
   box-shadow: 0 4px 16px #1234;
 }
 @media (max-width: 600px) {
-  #info {
-    top: 8px;
-    left: 8px;
-  }
   .gauges {
     width: min(48vw, 210px);
   }
-}
-body.driving aside:has(#pov:not([hidden])) {
-  display: block;
-  right: 76px;
-  padding: 6px;
 }
 body.driving aside #status:not(.error) {
   display: none;
@@ -571,12 +534,6 @@ body.driving aside #status:not(.error) {
     transparent 84%
   );
 }
-@media (min-width: 601px) and (max-width: 860px) {
-  body.driving aside:has(#pov:not([hidden])) {
-    top: 18px;
-  }
-}
-
 #settings .tools {
   max-height: calc(100dvh - 94px);
   overflow-y: auto;

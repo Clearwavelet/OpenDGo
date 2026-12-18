@@ -189,7 +189,7 @@ export function firstKilometre({ signal, set, box, bar, scene, frame }: Kit) {
   }
   function platform(m: number, edge: number, s: number, width: number, main: boolean) {
     const x = edge + (s * width) / 2
-    box(0x373639, x, 0.76, 0, width - 0.45, 1.5, 2.08, 'concrete')
+    box(0x373639, x, 0.76, 0, width - 0.45, 1.5, 2.08, 'retaining')
     box(main ? 0xe9d9bd : 0x91908c, x, 1.93, 0, width, 0.25, 2.1, 'paving')
     box(0x85817b, edge + s * 0.24, 1.62, 0, 0.24, 0.46, 0.22)
     box(0x564f48, edge + s * 0.17, 1.77, 0, 0.22, 0.14, 2.08)
@@ -197,7 +197,7 @@ export function firstKilometre({ signal, set, box, bar, scene, frame }: Kit) {
     for (let i = 0; i < 5; i++)
       box(0xd5d1c7, edge + s * (0.045 + i * 0.053), 2.07, 0, 0.038, 0.035, 2.05)
     if (!main || s === 1) {
-      box(0xffffff, edge + s * 0.65, 2.073, 0, 0.36, 0.032, 2.06, 'tactile')
+      box(0xf7ba32, edge + s * 0.65, 2.073, 0, 0.36, 0.032, 2.06, 'tactile')
       if (main) box(0xbd5538, edge + s * 0.32, 2.07, 0, 0.088, 0.03, 2.06)
     }
   }

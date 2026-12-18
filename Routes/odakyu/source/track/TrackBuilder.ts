@@ -1,3 +1,4 @@
+import { addStoneDetail } from '../../../../route-sdk/railway/StreetMaterials'
 import { trackLanes } from '../../../../route-sdk/railway/Envelope'
 import { clearance } from '../../../../route-sdk/railway/Envelope'
 import { stationStyles, layout, merges, islands, cuttings, river } from '../data/extension'
@@ -64,7 +65,7 @@ export function frame(d: number) {
   return { center, forward, right, at }
 }
 
-export function buildTrack() {
+export function buildTrack(chips?: T.Texture) {
   const length = legacyLength
   const group = new T.Group()
   const batches = new Map<number, T.Matrix4[]>()
@@ -161,6 +162,7 @@ export function buildTrack() {
       diffuseColor.rgb*=gray*vec3(1.19,1.08,.98)*grime*mix(shade,1.,smoothstep(.97,1.22,nearRail));`,
     )
   }
+  if (chips) addStoneDetail(ballast, chips)
   group.add(new T.Mesh(bed, ballast))
   for (let d = 0; d < length; d += 0.625) {
     const a = frame(d)

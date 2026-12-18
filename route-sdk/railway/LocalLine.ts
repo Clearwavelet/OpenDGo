@@ -1,3 +1,5 @@
+import { sectionQueue } from './SectionQueue'
+import { platformMaterials } from './Platform'
 import { trafficBatch, type Placement, type Fleet } from './Traffic'
 // Single-track corridor compiled by build_local.py. Distances increase in driving order.
 import * as T from 'three'
@@ -65,8 +67,9 @@ type Item = [T.Matrix4, number]
 const coastRoad = pavement()
 coastRoad.vertexColors = false
 for (const tex of [coastRoad.map, coastRoad.normalMap, coastRoad.roughnessMap]) tex!.repeat.set(3, 0.5)
+const platform = platformMaterials()
 class Batch {
-  items: Item[][] = [[], [], [], [], [], []]
+  items: Item[][] = Array.from({ length: 6 + platform.length }, () => [])
   add(center: T.Vector3, size: T.Vector3, rotation: T.Quaternion, c: number, k = 0) {
     this.items[k].push([new T.Matrix4().compose(center, rotation, size), c])
   }
@@ -82,7 +85,7 @@ class Batch {
       if (!list.length) return
       const mesh = new T.InstancedMesh(
         k === 2 ? leaves : unit,
-        [matte, steel, leafMat, stone, bed, coastRoad][k],
+        [matte, steel, leafMat, stone, bed, coastRoad, ...platform][k],
         list.length,
       )
       list.forEach(([mat, col], i) => {
@@ -150,8 +153,6 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
   }
   const width = 180,
     cache = new Map<number, T.Group>()
-  let seed = 1
-  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const detail = data.streetDetails
   const styles = new Map(homes.map((home, i) => [home, detail?.profiles?.[i]]))
   const asphalt = detail?.surfaces?.length ? pavement() : null
@@ -172,8 +173,9 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
     if (!stacks.has(key)) stacks.set(key, [])
     stacks.get(key)!.push(home)
   }
-  function section(key: number) {
-    seed = key + 121
+  function* section(key: number) {
+    let seed = key + 121
+    const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
     const start = key * width,
       end = Math.min(length, start + width)
     const group = new T.Group(),
@@ -417,6 +419,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       }
     if (surface) {
       terrain(group, offset, start, end, texture('land-' + start + '.webp'), surface, has)
+      yield
       const saved = seed
       for (const [m, x, kind] of data.land ?? []) {
         if (m < start || m >= end) continue
@@ -442,6 +445,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
     for (const [m, side] of detail?.cars ?? [])
       if (m >= start && m < end) vehicle(m, side * 3.89, -0.031, -side, Math.floor(m * 7))
     for (let m = start; m < end; m += 1.5) {
+      if ((m - start) % 15 === 0) yield
       const tunnel = has('tunnel', m),
         street = has('street_running', m),
         bridge = has('bridge', m),
@@ -789,9 +793,9 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
         const center = dir * (edge + w / 2)
         for (let i = 0; i < len; i += 2) {
           const m = s.m + 5 - i
-          box(m, center, 0.12, w, 1.58, 2.12, 0x8a8b85)
-          box(m, center, 0.922, w, 0.08, 2.09, 0xc4c0b4)
-          box(m, dir * (edge + 0.33), 0.969, 0.31, 0.035, 2.05, yellow)
+          box(m, center, 0.12, w, 1.58, 2.12, 0x8a8b85, 8)
+          box(m, center, 0.922, w, 0.08, 2.09, 0xdad7cd, 6)
+          box(m, dir * (edge + 0.33), 0.969, 0.31, 0.035, 2.05, yellow, 7)
           box(m, dir * (edge + 0.073), 0.967, 0.11, 0.024, 2.05, white)
           if (kind === 'coast') {
             box(m, center - dir * (w / 2 + 0.13), 4.16, 0.14, 0.25, 2.04, 0x574d3f)
@@ -861,6 +865,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       colors.push(...rgb, ...rgb, ...rgb)
     }
     for (const home of stacks.get(key) ?? []) {
+      yield
       const [m, h, tint, coords, matched] = home
       const finishIndex = finishes.indexOf(finishByHome.get(home) ?? 'p')
       const phase = Math.abs(coords[0] * 0.317 + coords[1] * 0.613) % 1
@@ -1197,7 +1202,9 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
     }
+    yield
     glazing.flush(group)
+    yield
     q.flush(group, bed)
     wild?.flush()
     scene.add(group)
@@ -1279,6 +1286,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
           }
         })
     : []
+  const queue = sectionQueue(section, (k, group) => cache.set(k, group))
   let previous = -1
   return (distance: number, op?: { target: number; dwell: number }) => {
     if (data.island) {
@@ -1294,15 +1302,19 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
     }
     meets.forEach((fn) => fn(distance, op))
     const id = Math.floor(distance / width)
-    if (previous === id) {
-      plants.update(distance)
-      return
+    // Build immediate neighbours synchronously on teleport. Time-slice distant scenery.
+    if (previous !== id) {
+      previous = id
+      const nearby = (k: number) => k >= id - 2 && k <= id + 4
+      for (const [k, obj] of cache) obj.visible = nearby(k)
+      queue.retain(nearby)
+      for (const delta of [0, 1, -1, 2, -2, 3, 4]) {
+        const k = id + delta
+        if (k < 0 || k * width >= length || cache.has(k)) continue
+        queue.request(k, Math.abs(delta) <= 1)
+      }
     }
-    previous = id
-    for (const [k, obj] of cache) obj.visible = k >= id - 2 && k <= id + 4
-    for (let k = Math.max(0, id - 2); k <= id + 4 && k * width < length; k++) {
-      if (!cache.has(k)) cache.set(k, section(k))
-    }
+    queue.update()
     plants.update(distance)
   }
 }

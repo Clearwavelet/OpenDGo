@@ -28,7 +28,7 @@ palette = np.float32(
 
 
 @lru_cache(12)
-def tile(x, y):
+def classify(x, y):
     photo = cv2.imread(str(path(x, y)))
     pred = cv2.imread(str(cache / "semantic" / f"17-{x}-{y}.png"), 0)
     if photo is None or pred is None:
@@ -77,6 +77,19 @@ def tile(x, y):
     land[rail] = 5
     land[road & ~building] = 1
     land[water] = 6
+    return photo, land, vehicles & (land == 4)
+
+
+def write_mix(file, land):
+    # OpenCV stores BGR. Shader reads grass, gravel, asphalt in RGB.
+    weights = np.dstack([np.isin(land, [1, 4, 7]), land == 5, np.isin(land, [2, 3])])
+    if not cv2.imwrite(str(file), np.uint8(weights) * 255):
+        raise OSError(file)
+
+
+@lru_cache(12)
+def tile(x, y):
+    photo, land, vehicles = classify(x, y)
     # Keep the labels independent of SR. Interpolate only the radiometry.
     sr = load_sr()
     enhanced = (
@@ -84,7 +97,7 @@ def tile(x, y):
         if sr is not None
         else cv2.resize(photo, (512, 512), interpolation=cv2.INTER_CUBIC)
     )
-    return enhanced[:, :, ::-1], land, vehicles & (land == 4)
+    return enhanced[:, :, ::-1], land, vehicles
 
 
 def sample(coords):
@@ -332,12 +345,7 @@ def bake():
         items.extend(
             gardens(route, stops, m, land, occupied, items[first:], line, right, homes)
         )
-        # RGB weights for grass, gravel and road respectively. Unassigned = base.
-        weights = np.dstack(
-            [np.isin(land, [1, 4, 7]), land == 5, np.isin(land, [2, 3])]
-        )
-        if not cv2.imwrite(str(assets / f"mix-{start}.png"), np.uint8(weights) * 255):
-            raise OSError(start)
+        write_mix(assets / f"mix-{start}.png", land)
         stats += np.bincount(land.ravel(), minlength=len(stats))
         soft = cv2.GaussianBlur(data[:, :, :3], (5, 5), 1.2)
         photo = np.where(np.isin(land, [2, 3, 5, 6])[:, :, None], data[:, :, :3], soft)

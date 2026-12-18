@@ -103,8 +103,8 @@ export function streetfront(
     cap === 'brick' || m === 1165 || m === 1073 || m === 2120 || m === 2150
       ? 'brick'
       : m === 2170 || m === 628
-        ? 'rib'
-        : 'panel'
+        ? 'sheetWall'
+        : house ? 'renderedWall' : 'tiledWall'
   const body = (
     col: number,
     x: number,

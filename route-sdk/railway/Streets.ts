@@ -314,6 +314,7 @@ export function streets(scene: T.Scene, spec: Spec) {
   let current = NaN
   async function load(id: number) {
     pending.add(id)
+    if (pending.size === 1) window.dispatchEvent(new CustomEvent('opendgo-streets', { detail: true }))
     try {
       const res = await fetch(new URL(id + '.json', spec.url))
       if (!res.ok) throw Error(res.url + ' ' + res.status)
@@ -327,6 +328,7 @@ export function streets(scene: T.Scene, spec: Spec) {
       console.error('Street section', id, err)
     } finally {
       pending.delete(id)
+      if (!pending.size) window.dispatchEvent(new CustomEvent('opendgo-streets', { detail: false }))
     }
   }
   return (s: number) => {

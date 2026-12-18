@@ -1,3 +1,5 @@
+import { facadeMaterial } from '../../../../route-sdk/railway/Facade'
+import { platformMaterials } from '../../../../route-sdk/railway/Platform'
 import { crossingApproach } from '../../../../route-sdk/railway/Streets'
 import { streetfront } from './Streetfronts'
 import { signalBuilder } from './Signals'
@@ -87,7 +89,7 @@ export const blocks: [number, number, number, number, number, number, string][] 
   [3420, -1, 14, 26, 5, 0xa1aeb5, 'flats'],
 ]
 
-export function buildNearScene(frame: typeof trackFrame, length: number) {
+export function buildNearScene(frame: typeof trackFrame, length: number, walls: T.Texture) {
   const scene = new T.Group(),
     cube = new T.BoxGeometry()
   const chunks = new Map<string, { matrix: T.Matrix4; color: number }[]>()
@@ -275,9 +277,9 @@ export function buildNearScene(frame: typeof trackFrame, length: number) {
               : pitch(d) + 1.7
         const width = island ? 6.6 : transfer ? 4.7 : 4.5
         const x = edge + (side * width) / 2
-        box(0x545456, x, 0.7, 0, width - 0.3, 2.5, 2.64)
-        box(0xb5b4ab, x, 1.89, 0, width, 0.35, 2.64)
-        box(0xf7cf4f, edge + side * 0.59, 2.082, 0, 0.36, 0.035, 2.59)
+        box(0x545456, x, 0.7, 0, width - 0.3, 2.5, 2.64, 'retaining')
+        box(0xb5b4ab, x, 1.89, 0, width, 0.35, 2.64, 'paving')
+        box(0xf7cf4f, edge + side * 0.59, 2.082, 0, 0.36, 0.035, 2.59, 'tactile')
         box(0xe7e3d8, edge + side * 0.12, 2.08, 0, 0.2, 0.04, 2.59)
         const covered = style !== 'timber' || m < 1660
         if (!terminal && covered) {
@@ -383,6 +385,11 @@ export function buildNearScene(frame: typeof trackFrame, length: number) {
   const solid = new T.MeshLambertMaterial(),
     light = new T.MeshBasicMaterial()
   const materials = surfaceMaterials()
+  materials.renderedWall = facadeMaterial(walls, 'plaster')
+  materials.tiledWall = facadeMaterial(walls, 'tile')
+  materials.sheetWall = facadeMaterial(walls, 'metal')
+  const [paving, tactile, retaining] = platformMaterials()
+  Object.assign(materials, { paving, tactile, retaining })
   materials.window = new T.MeshStandardMaterial({
     roughness: 0.15,
     metalness: 0.5,

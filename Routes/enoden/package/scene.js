@@ -25,6 +25,103 @@ var authored = (function(exports, three) {
 		enumerable: true
 	}) : target, mod));
 	three = __toESM(three, 1);
+	// route-sdk/railway/SectionQueue.ts
+	function sectionQueue(build, install) {
+		const jobs = /* @__PURE__ */ new Map();
+		function advance(key, job, deadline) {
+			do {
+				const result = job.next();
+				if (result.done) {
+					install(key, result.value);
+					jobs.delete(key);
+					return;
+				}
+			} while (performance.now() < deadline);
+		}
+		return {
+			retain(visible) {
+				for (const key of jobs.keys()) if (!visible(key)) jobs.delete(key);
+			},
+			request(key, immediate) {
+				const job = jobs.get(key) ?? build(key);
+				if (immediate) {
+					window.dispatchEvent(new Event("opendgo-chunk"));
+					advance(key, job, 1e400);
+				} else jobs.set(key, job);
+			},
+			update() {
+				if (!jobs.size) return;
+				window.dispatchEvent(new Event("opendgo-chunk"));
+				const deadline = performance.now() + 2;
+				for (const [key, job] of jobs) {
+					advance(key, job, deadline);
+					if (performance.now() >= deadline) break;
+				}
+			}
+		};
+	}
+	// route-sdk/railway/Platform.ts
+	function platformMaterials() {
+		return [
+			"slab",
+			"tactile",
+			"retaining"
+		].map((kind) => {
+			const dots = kind === "tactile", wall = kind === "retaining";
+			const n = 256, period = dots ? .6 : 2.4;
+			const rgb = new Uint8Array(n * n * 4);
+			const relief = new Uint8Array(n * n);
+			let seed = 1581;
+			const noise = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296 - .5;
+			const panels = Array.from({ length: 32 }, noise);
+			const streak = Array.from({ length: n }, noise);
+			for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+				const i = y * n + x;
+				const u = x / (dots || wall ? 128 : 64);
+				const v = y / (dots ? 128 : wall ? 64 : 32);
+				const edge = Math.min(u % 1, 1 - u % 1, v % 1, 1 - v % 1);
+				const joint = Math.max(0, 1 - edge * (dots ? 55 : 30));
+				const radius = Math.hypot(u * 5 % 1 - .5, v * 5 % 1 - .5);
+				const bump = dots ? three.MathUtils.smoothstep(.24 - radius, 0, .1) : 0;
+				const pit = wall && Math.hypot(u * 2 % 1 - .5, v % 1 - .5) < .04 ? 1 : 0;
+				const grain = noise();
+				const tone = 218 + panels[Math.floor(v) * 4 + Math.floor(u)] * 24 + grain * (dots ? 16 : 48) - joint * 79 + bump * 24 - pit * 85 + (wall ? streak[x] * 19 + Math.sin(u * Math.PI * 4) * 6 : 0);
+				rgb.set([
+					tone,
+					tone,
+					tone - 3,
+					255
+				].map((c) => Math.min(255, c)), i * 4);
+				relief[i] = 92 + grain * (dots ? 6 : 32) + 145 * bump - joint * 60 - pit * 45;
+			}
+			const map = new three.DataTexture(rgb, n, n);
+			map.colorSpace = three.SRGBColorSpace;
+			const bumpMap = new three.DataTexture(relief, n, n, three.RedFormat);
+			for (const tex of [map, bumpMap]) {
+				tex.wrapS = tex.wrapT = three.RepeatWrapping;
+				tex.generateMipmaps = true;
+				tex.minFilter = three.LinearMipmapLinearFilter;
+				tex.magFilter = three.LinearFilter;
+				tex.anisotropy = 4;
+				tex.needsUpdate = true;
+			}
+			const mat = new three.MeshStandardMaterial({
+				map,
+				bumpMap,
+				bumpScale: dots ? .009 : .006,
+				roughness: dots ? .62 : .89
+			});
+			mat.name = "Platform " + kind;
+			mat.customProgramCacheKey = () => "platform-" + period;
+			mat.onBeforeCompile = (shader) => {
+				shader.vertexShader = shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>
+        vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 metres=abs(normal.y)>.5?span.xz:abs(normal.x)>.5?span.zy:span.xy;
+        vMapUv=vBumpMapUv=(uv-.5)*metres/${period}+.5;`);
+			};
+			return mat;
+		});
+	}
 	// route-sdk/railway/Traffic.ts
 	function trafficBatch(group, fleet, cars) {
 		if (!cars.length) return;
@@ -322,7 +419,7 @@ var authored = (function(exports, three) {
 			let state = start + 781;
 			const random = () => (state = Math.imul(1664525, state) + 0x3c6ef35f >>> 0) / 4294967296;
 			const bins = /* @__PURE__ */ new Map();
-			const scatter = (m, x, base, shrub = false) => {
+			const scatter = (m, x, base, shrub = false, place = at) => {
 				const key = Math.floor(m / 30) * 2 + Number(shrub);
 				const list = bins.get(key) ?? [];
 				bins.set(key, list);
@@ -330,7 +427,7 @@ var authored = (function(exports, three) {
 				for (let i = 0; i < count; i++) {
 					const h = (shrub ? .38 : .17) * (1 + random() * 1.35);
 					const size = shrub ? h * .72 : .22 + random() * .21;
-					const point = at(m + (random() - .5) * (shrub ? .8 : 1.46), x + (random() - .5) * .31, base - .025);
+					const point = place(m + (random() - .5) * (shrub ? .8 : 1.46), x + (random() - .5) * .31, base - .025);
 					const mat = new three.Matrix4().compose(point, new three.Quaternion().setFromAxisAngle(up, random() * 6.28), new three.Vector3(size, h, size));
 					const color = new three.Color(shrub ? 5600061 : 7901258).lerp(new three.Color(shrub ? 0xaac463 : 0xd5bf71), random() ** 2);
 					list.push([mat, color]);
@@ -548,6 +645,7 @@ var authored = (function(exports, three) {
 		const chips = layer("chips"), grass = layer("sward"), road = layer("asphalt");
 		return (map, start) => {
 			const weights = layer("mix-" + start);
+			weights.flipY = map.flipY;
 			weights.wrapS = weights.wrapT = three.ClampToEdgeWrapping;
 			const mat = new three.MeshStandardMaterial({
 				map,
@@ -555,6 +653,7 @@ var authored = (function(exports, three) {
 				side: three.DoubleSide,
 				roughness: .9
 			});
+			mat.addEventListener("dispose", () => weights.dispose());
 			mat.onBeforeCompile = (s) => {
 				s.uniforms.coverWeights = { value: weights };
 				s.uniforms.grassTile = { value: grass };
@@ -593,13 +692,25 @@ var authored = (function(exports, three) {
 		});
 		mat.onBeforeCompile = (s) => {
 			s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+      float lum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
+      diffuseColor.rgb=mix(vec3(lum)*vec3(1.12,1.,.92),diffuseColor.rgb,.14)*1.92;`);
+		};
+		addStoneDetail(mat, chips);
+		return mat;
+	}
+	function addStoneDetail(mat, chips) {
+		mat.bumpMap = null;
+		mat.normalMap = chips;
+		const tint = mat.onBeforeCompile;
+		const key = mat.customProgramCacheKey();
+		mat.customProgramCacheKey = () => "chips-" + key;
+		mat.onBeforeCompile = (s, renderer) => {
+			tint.call(mat, s, renderer);
+			s.fragmentShader = s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
       float fine=1.-smoothstep(14.,70.,length(vViewPosition));
       vec3 chip=texture2D(normalMap,vNormalMapUv).rgb;
-      float lum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
-      diffuseColor.rgb=mix(vec3(lum)*vec3(1.12,1.,.92),diffuseColor.rgb,.14)*1.92;
       diffuseColor.rgb*=max(.3,1.+fine*(chip.b-.5)*1.95);`).replace("#include <roughnessmap_fragment>", "float roughnessFactor=.89+(.5-chip.b)*.18*fine;").replace("#include <normal_fragment_maps>", "normal=normalize(tbn*vec3((chip.rg-.5)*2.2*fine,1.));");
 		};
-		return mat;
 	}
 	// route-sdk/railway/LocalLine.ts
 	let base;
@@ -633,15 +744,9 @@ var authored = (function(exports, three) {
 		coastRoad.normalMap,
 		coastRoad.roughnessMap
 	]) tex.repeat.set(3, .5);
+	const platform = platformMaterials();
 	var Batch = class {
-		items = [
-			[],
-			[],
-			[],
-			[],
-			[],
-			[]
-		];
+		items = Array.from({ length: 6 + platform.length }, () => []);
 		add(center, size, rotation, c, k = 0) {
 			this.items[k].push([new three.Matrix4().compose(center, rotation, size), c]);
 		}
@@ -660,7 +765,8 @@ var authored = (function(exports, three) {
 					leafMat,
 					stone,
 					bed,
-					coastRoad
+					coastRoad,
+					...platform
 				][k], list.length);
 				list.forEach(([mat, col], i) => {
 					mesh.setMatrixAt(i, mat);
@@ -719,8 +825,6 @@ var authored = (function(exports, three) {
 			return p.at(x, y).addScaledVector(p.forward, m - s);
 		};
 		const width = 180, cache = /* @__PURE__ */ new Map();
-		let seed = 1;
-		const rand = () => (seed = Math.imul(seed, 1664525) + 0x3c6ef35f >>> 0) / 4294967296;
 		const detail = data.streetDetails;
 		const styles = new Map(homes.map((home, i) => [home, detail?.profiles?.[i]]));
 		const asphalt = detail?.surfaces?.length ? pavement() : null;
@@ -741,8 +845,9 @@ var authored = (function(exports, three) {
 			if (!stacks.has(key)) stacks.set(key, []);
 			stacks.get(key).push(home);
 		}
-		function section(key) {
-			seed = key + 121;
+		function* section(key) {
+			let seed = key + 121;
+			const rand = () => (seed = Math.imul(seed, 1664525) + 0x3c6ef35f >>> 0) / 4294967296;
 			const start = key * width, end = Math.min(length, start + width);
 			const group = new three.Group(), q = new Batch();
 			const wild = data.groundDetail === 1 ? plants.patch(group, start) : null;
@@ -936,6 +1041,7 @@ var authored = (function(exports, three) {
 			}
 			if (surface) {
 				terrain(group, offset, start, end, texture("land-" + start + ".webp"), surface, has);
+				yield;
 				const saved = seed;
 				for (const [m, x, kind] of data.land ?? []) {
 					if (m < start || m >= end) continue;
@@ -967,6 +1073,7 @@ var authored = (function(exports, three) {
 			}
 			for (const [m, side] of detail?.cars ?? []) if (m >= start && m < end) vehicle(m, side * 3.89, -.031, -side, Math.floor(m * 7));
 			for (let m = start; m < end; m += 1.5) {
+				if ((m - start) % 15 === 0) yield;
 				const tunnel = has("tunnel", m), street = has("street_running", m), bridge = has("bridge", m), coast = has("coast", m), deck = has("elevated", m), hall = has("elevated_indoor_terminal", m);
 				const fork = detail?.roadExits?.find(([d]) => m >= d && m < d + 21)?.[1];
 				const crossing = crossings.some((n) => Math.abs(n - m - .75) < 3.2);
@@ -1215,9 +1322,9 @@ var authored = (function(exports, three) {
 					const center = dir * (edge + w / 2);
 					for (let i = 0; i < len; i += 2) {
 						const m = s.m + 5 - i;
-						box(m, center, .12, w, 1.58, 2.12, 9079685);
-						box(m, center, .922, w, .08, 2.09, 0xc4c0b4);
-						box(m, dir * (edge + .33), .969, .31, .035, 2.05, yellow);
+						box(m, center, .12, w, 1.58, 2.12, 9079685, 8);
+						box(m, center, .922, w, .08, 2.09, 0xdad7cd, 6);
+						box(m, dir * (edge + .33), .969, .31, .035, 2.05, yellow, 7);
 						box(m, dir * (edge + .073), .967, .11, .024, 2.05, white);
 						if (kind === "coast") {
 							box(m, center - dir * (w / 2 + .13), 4.16, .14, .25, 2.04, 5721407);
@@ -1268,6 +1375,7 @@ var authored = (function(exports, three) {
 				colors.push(...rgb, ...rgb, ...rgb);
 			};
 			for (const home of stacks.get(key) ?? []) {
+				yield;
 				const [m, h, tint, coords, matched] = home;
 				const finishIndex = finishes.indexOf(finishByHome.get(home) ?? "p");
 				const phase = Math.abs(coords[0] * .317 + coords[1] * .613) % 1;
@@ -1491,7 +1599,9 @@ var authored = (function(exports, three) {
 				mesh.castShadow = mesh.receiveShadow = true;
 				group.add(mesh);
 			}
+			yield;
 			glazing.flush(group);
+			yield;
 			q.flush(group, bed);
 			wild?.flush();
 			scene.add(group);
@@ -1580,6 +1690,7 @@ var authored = (function(exports, three) {
 				});
 			};
 		}) : [];
+		const queue = sectionQueue(section, (k, group) => cache.set(k, group));
 		let previous = -1;
 		return (distance, op) => {
 			if (data.island) {
@@ -1594,13 +1705,26 @@ var authored = (function(exports, three) {
 			}
 			meets.forEach((fn) => fn(distance, op));
 			const id = Math.floor(distance / width);
-			if (previous === id) {
-				plants.update(distance);
-				return;
+			if (previous !== id) {
+				previous = id;
+				const nearby = (k) => k >= id - 2 && k <= id + 4;
+				for (const [k, obj] of cache) obj.visible = nearby(k);
+				queue.retain(nearby);
+				for (const delta of [
+					0,
+					1,
+					-1,
+					2,
+					-2,
+					3,
+					4
+				]) {
+					const k = id + delta;
+					if (k < 0 || k * width >= length || cache.has(k)) continue;
+					queue.request(k, Math.abs(delta) <= 1);
+				}
 			}
-			previous = id;
-			for (const [k, obj] of cache) obj.visible = k >= id - 2 && k <= id + 4;
-			for (let k = Math.max(0, id - 2); k <= id + 4 && k * width < length; k++) if (!cache.has(k)) cache.set(k, section(k));
+			queue.update();
 			plants.update(distance);
 		};
 	}

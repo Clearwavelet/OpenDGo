@@ -77,7 +77,7 @@ export function understory(at: (m: number, x: number, y: number) => T.Vector3) {
     let state = start + 781
     const random = () => (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296
     const bins = new Map<number, [T.Matrix4, T.Color][]>()
-    const scatter = (m: number, x: number, base: number, shrub = false) => {
+    const scatter = (m: number, x: number, base: number, shrub = false, place = at) => {
       const key = Math.floor(m / 30) * 2 + Number(shrub)
       const list = bins.get(key) ?? []
       bins.set(key, list)
@@ -85,7 +85,7 @@ export function understory(at: (m: number, x: number, y: number) => T.Vector3) {
       for (let i = 0; i < count; i++) {
         const h = (shrub ? 0.38 : 0.17) * (1 + random() * 1.35)
         const size = shrub ? h * 0.72 : 0.22 + random() * 0.21
-        const point = at(
+        const point = place(
           m + (random() - 0.5) * (shrub ? 0.8 : 1.46),
           x + (random() - 0.5) * 0.31,
           base - 0.025,
@@ -128,4 +128,21 @@ export function understory(at: (m: number, x: number, y: number) => T.Vector3) {
     last = id
   }
   return { patch, update }
+}
+
+// Baked tile points use world XZ and the local triangle's two height derivatives.
+export function plantTiles(scene: T.Scene, rows: number[][] = []) {
+  const group = new T.Group()
+  group.name = 'Tile understory'
+  const plants = understory((z, x, y) => new T.Vector3(x, y, z))
+  const patch = plants.patch(group, 0)
+  for (const [m, x, y, z, shrub, sx, sz] of rows) {
+    patch.scatter(m, 0, y, !!shrub, (along, dx, base) => {
+      const dz = along - m
+      return new T.Vector3(x + dx, base + sx * dx + sz * dz, z + dz)
+    })
+  }
+  patch.flush()
+  scene.add(group)
+  return plants.update
 }

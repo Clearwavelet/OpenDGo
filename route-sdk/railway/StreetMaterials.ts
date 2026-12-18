@@ -189,10 +189,12 @@ export function groundLayers(load: (file: string) => T.Texture) {
   const chips = layer('chips'),
     grass = layer('sward'),
     road = layer('asphalt')
-  return (map: T.Texture, start: number) => {
+  return (map: T.Texture, start: number | string) => {
     const weights = layer('mix-' + start)
+    weights.flipY = map.flipY
     weights.wrapS = weights.wrapT = T.ClampToEdgeWrapping
     const mat = new T.MeshStandardMaterial({ map, normalMap: chips, side: T.DoubleSide, roughness: 0.9 })
+    mat.addEventListener('dispose', () => weights.dispose())
     mat.onBeforeCompile = (s) => {
       s.uniforms.coverWeights = { value: weights }
       s.uniforms.grassTile = { value: grass }
@@ -237,18 +239,35 @@ export function trackBed(load: (file: string) => T.Texture) {
   chips.repeat.set(1.65, 0.72)
   const mat = new T.MeshStandardMaterial({ map: load('rocky_gravel.jpg'), normalMap: chips })
   mat.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      float lum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
+      diffuseColor.rgb=mix(vec3(lum)*vec3(1.12,1.,.92),diffuseColor.rgb,.14)*1.92;`,
+    )
+  }
+  addStoneDetail(mat, chips)
+  return mat
+}
+
+// Preserve route-specific oil stains and sleeper shadows when layering chip detail.
+export function addStoneDetail(mat: T.MeshStandardMaterial, chips: T.Texture) {
+  mat.bumpMap = null
+  mat.normalMap = chips
+  const tint = mat.onBeforeCompile
+  const key = mat.customProgramCacheKey()
+  mat.customProgramCacheKey = () => 'chips-' + key
+  mat.onBeforeCompile = (s, renderer) => {
+    tint.call(mat, s, renderer)
     s.fragmentShader = s.fragmentShader
       .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
+        '#include <color_fragment>',
+        `#include <color_fragment>
       float fine=1.-smoothstep(14.,70.,length(vViewPosition));
       vec3 chip=texture2D(normalMap,vNormalMapUv).rgb;
-      float lum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
-      diffuseColor.rgb=mix(vec3(lum)*vec3(1.12,1.,.92),diffuseColor.rgb,.14)*1.92;
       diffuseColor.rgb*=max(.3,1.+fine*(chip.b-.5)*1.95);`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=.89+(.5-chip.b)*.18*fine;')
       .replace('#include <normal_fragment_maps>', 'normal=normalize(tbn*vec3((chip.rg-.5)*2.2*fine,1.));')
   }
-  return mat
 }

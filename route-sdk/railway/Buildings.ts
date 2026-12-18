@@ -65,11 +65,15 @@ export function dressWalls(
   }
   for (let i = 0; i < idx.count; i += 3) {
     const ids = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)]
-    for (let k = 0; k < 3; k++) {
-      a.fromBufferAttribute(p, ids[k])
+    // Sloped eaves may leave one triangle without a horizontal edge. Shade
+    // those faces too, but never fit a row of windows along a diagonal.
+    let horizontal = false
+    for (let k = 0; k < 6; k++) {
+      a.fromBufferAttribute(p, ids[k % 3])
       b.fromBufferAttribute(p, ids[(k + 1) % 3])
       c.fromBufferAttribute(p, ids[(k + 2) % 3])
-      if (Math.abs(a.y - b.y) > 0.18) continue
+      horizontal = Math.abs(a.y - b.y) <= 0.18
+      if (k < 3 && !horizontal) continue
       axis.subVectors(b, a).setY(0)
       const w = axis.length(),
         h = c.y - a.y
@@ -112,7 +116,7 @@ export function dressWalls(
             : coat === 2
               ? 5
               : coat === 4
-                ? usage === 'house'
+                ? material !== 'paint' && usage === 'house'
                   ? seed % 7 === 0
                     ? 4
                     : 1
@@ -130,7 +134,7 @@ export function dressWalls(
       const wall = profile && profile[0] >= 0 ? profile[0] : palette[(seed >>> 7) % palette.length]
       shade.setHex(wall)
       for (const id of ids) tint.setXYZ(id, shade.r, shade.g, shade.b)
-      if (w < 1.6 || h < 2.45) break
+      if (!horizontal || w < 1.6 || h < 2.45) break
       axis.normalize()
       normal.crossVectors(axis, up)
       if (Math.abs(normal.dot(c) - normal.dot(a)) > 0.12) break
@@ -374,6 +378,8 @@ export function dressWalls(
     }
   }
   if (exterior) {
+    // Position-only GLBs lose GLTFLoader flat shading when the shared atlas replaces the material.
+    if (!g.attributes.normal) g.computeVertexNormals()
     g.setAttribute('uv', uv)
     g.setAttribute('finish', layer)
     g.setAttribute('color', tint)

@@ -1,3 +1,4 @@
+import { plantTiles } from '../../../route-sdk/railway/Understory'
 import type { Fleet } from '../../../route-sdk/railway/Traffic'
 import { landmarks } from '../../../route-sdk/railway/Landmarks'
 import { trackLanes } from '../../../route-sdk/railway/Envelope'
@@ -13,14 +14,19 @@ import { corridor } from '../../../route-sdk/railway/Corridor'
 import { ground, shield } from './data/extension'
 import { asset } from './assets'
 
-export function mount(scene: T.Scene, { fleet }: { fleet: Fleet }) {
+export function mount(scene: T.Scene, { fleet, data }: { fleet: Fleet; data?: unknown }) {
   const lanes = trackLanes(plan)
-  const updateLandmarks = landmarks(scene, frame, obs.landmarks, obs.screens, (m) => lanes(m)[3][0])
-  const rails = buildTrack()
+  const walls = new T.TextureLoader().load(asset('walls.png'))
+  const updateLandmarks = landmarks(scene, frame, obs.landmarks, obs.screens, (m) => lanes(m)[3][0], walls)
+  const chips = new T.TextureLoader().load(asset('chips.png'))
+  chips.wrapS = chips.wrapT = T.RepeatWrapping
+  chips.repeat.set(1.65, 0.72)
+  const rails = buildTrack(chips)
   rails.traverse((obj) => (obj.receiveShadow = true))
-  const city = buildNearScene(frame, legacyLength)
+  const city = buildNearScene(frame, legacyLength, walls)
   scene.add(rails, city)
   const foliage = texture('foliage.webp')
+  const plants = plantTiles(scene, data as number[][])
   const nature = createEnvironment(scene, foliage)
   const updateStreets = streets(scene, {
     fleet,
@@ -39,6 +45,7 @@ export function mount(scene: T.Scene, { fleet }: { fleet: Fleet }) {
   const update = corridor(scene, {
     aerialGround: true,
     end: length + 120,
+    chips,
     gravel,
     concrete,
     shield: shield.map((p) => p.map(distance)),
@@ -57,6 +64,7 @@ export function mount(scene: T.Scene, { fleet }: { fleet: Fleet }) {
     (s: number) => {
       rails.visible = city.visible = s < legacyLength + 700
       updateLandmarks(s)
+      plants(s)
       nature(s)
       updateStreets(s)
       update(s)

@@ -3,12 +3,17 @@ import * as T from 'three'
 // Row-major from the top. Keys are the initials in walls.py.
 export const finishes = 'pstcwm'
 
-export function facadeMaterial(atlas?: T.Texture) {
+export function facadeMaterial(atlas?: T.Texture, boxFinish?: 'plaster' | 'tile' | 'concrete' | 'metal') {
   const mat = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.9 })
   if (!atlas) return mat
   atlas.colorSpace = T.NoColorSpace
   atlas.wrapS = atlas.wrapT = T.ClampToEdgeWrapping
   mat.normalMap = atlas
+  if (boxFinish) {
+    mat.vertexColors = false // instanceColor supplies the original building tint
+    mat.name = 'Facade ' + boxFinish
+  }
+  mat.customProgramCacheKey = () => 'facade-' + (boxFinish ?? 'mesh')
   mat.onBeforeCompile = (s) => {
     s.vertexShader =
       'attribute vec2 finish; varying vec2 vFinish;\n' +
@@ -17,6 +22,17 @@ export function facadeMaterial(atlas?: T.Texture) {
         `#include <begin_vertex>
       vFinish=finish;`,
       )
+    if (boxFinish) {
+      // Unit boxes have a different scale per instance. Reconstruct physical UVs
+      // for the shared atlas instead of stretching a single cell across the block.
+      s.vertexShader = s.vertexShader.replace('attribute vec2 finish;', '').replace(
+        'vFinish=finish;',
+        `vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 extent=abs(normal.y)>.5?span.xz:abs(normal.x)>.5?span.zy:span.xy;
+        vNormalMapUv=uv*extent;
+        vFinish=vec2(${({plaster:0,tile:2,concrete:3,metal:5})[boxFinish]}.0,fract(dot(instanceMatrix[3].xz,vec2(.037,.019))));`,
+      )
+    }
     s.fragmentShader =
       'varying vec2 vFinish;\n' +
       s.fragmentShader

@@ -1,3 +1,4 @@
+import { facadeMaterial } from './Facade'
 import * as T from 'three'
 
 type Frame = (m: number) => { at: (x: number, y: number) => T.Vector3; right: T.Vector3 }
@@ -30,6 +31,7 @@ export function landmarks(
   sites: Site[],
   screens: number[][],
   outer: (m: number) => number,
+  walls?: T.Texture,
 ) {
   const cube = new T.BoxGeometry()
   const paints = [
@@ -43,6 +45,7 @@ export function landmarks(
       depthWrite: false,
     }),
   ]
+  if (walls) paints.push(facadeMaterial(walls, 'concrete'), facadeMaterial(walls, 'tile'))
   function batch(group: T.Group) {
     const rows = paints.map(() => [] as [T.Matrix4, number][])
     function part(
@@ -69,7 +72,7 @@ export function landmarks(
           mesh.setColorAt(k, new T.Color(c))
         })
         mesh.receiveShadow = true
-        mesh.castShadow = i === 0
+        mesh.castShadow = i === 0 || i >= 3
         group.add(mesh)
       })
     }
@@ -107,7 +110,7 @@ export function landmarks(
         center = setback * 0.5,
         y = l * step
       const face = front - relief
-      part(wall, center, y + step / 2, -relief / 2, w, step, D - relief)
+      part(wall, center, y + step / 2, -relief / 2, w, step, D - relief, walls ? (balcony ? 4 : 3) : 0)
       const bays = Math.max(2, Math.round(w / (glass ? 1.44 : shop ? 4.6 : hall ? 6 : 3.55))),
         bay = w / bays
       part(

@@ -8,7 +8,34 @@ import { Service, stopTolerance, type TourView } from './PhysicsEngine'
 import { CabHUD } from './CabHUD'
 import { stopSignal, loadVehicle } from './Vehicle'
 
+function progress(step: number, label: string) {
+  const meter = document.getElementById('meter') as HTMLProgressElement
+  meter.value = step
+  document.getElementById('steps')!.textContent = step + ' / ' + meter.max
+  document.getElementById('phase')!.textContent = label
+}
+
 async function start() {
+  progress(0, '读取线路目录')
+  const stream = document.getElementById('stream')!
+  const active = new Set<string>()
+  let timer = 0
+  function busy(source: string, loading: boolean) {
+    clearTimeout(timer)
+    if (loading) active.add(source)
+    else active.delete(source)
+    if (active.size) stream.hidden = false
+    else timer = window.setTimeout(() => { stream.hidden = true }, 280)
+  }
+  T.DefaultLoadingManager.onStart = () => busy('textures', true)
+  T.DefaultLoadingManager.onLoad = () => busy('textures', false)
+  window.addEventListener('opendgo-streets', (event) => {
+    busy('streets', (event as CustomEvent<boolean>).detail)
+  })
+  window.addEventListener('opendgo-chunk', () => {
+    busy('section', true)
+    busy('section', false)
+  })
   const scene = new T.Scene()
   scene.background = new T.Color(0xcddce5)
   scene.fog = new T.FogExp2(0xd2e1ed, 0.00265)
@@ -45,7 +72,8 @@ async function start() {
     metres,
     asset,
     tiles,
-  } = await loadRoute(scene)
+  } = await loadRoute(scene, renderer, progress)
+  progress(3, '装载车辆与驾驶台')
   const { lighting, speed, cameraHeight } = manifest
   const query = new URLSearchParams(location.search)
   const outbound = manifest.direction ?? 'down'
@@ -64,6 +92,7 @@ async function start() {
   const pov = returning ? undefined : manifest.pov
   const vehicleId = new URLSearchParams(location.search).get('vehicle') ?? manifest.vehicle ?? '5000'
   const vehicle = await loadVehicle(scene, frame, length, vehicleId)
+  progress(4, '准备行车环境')
   const game = new Service(stations, service.limits)
   const signal = stopSignal(scene)
   const icon = document.createElement('canvas')
@@ -122,44 +151,14 @@ async function start() {
         camera,
         renderer,
         manifest.wallAtlas ? asset(manifest.wallAtlas) : undefined,
+        manifest.groundLayers ? asset(manifest.groundLayers) : undefined,
       )
     : undefined
   const el = (id: string) => document.getElementById(id)!
-  const info = el('info') as HTMLDetailsElement
-  document.addEventListener('pointerdown', (e) => {
-    if (!info.contains(e.target as Node)) info.open = false
-  })
-  const select = el('routes') as HTMLSelectElement
-  for (const route of routes) select.add(new Option(route.title ?? route.id, route.id))
-  select.hidden = routes.length < 2
-  select.value = manifest.id
-  select.onchange = () => {
-    const url = new URL(location.href)
-    url.searchParams.set('route', select.value)
-    url.searchParams.delete('vehicle')
-    url.searchParams.delete('direction')
-    location.assign(url)
-  }
   document.title = 'OpenDGo · ' + manifest.title
-  function title(a = game.origin, b = stations.length - 1) {
-    const label = (s: string) => {
-      const tag = document.createElement('b')
-      tag.textContent = s
-      return tag
-    }
-    el('route').replaceChildren(
-      label(stations[a].code),
-      '　' + stations[a].name + '　→　' + stations[b].name + '　',
-      label(stations[b].code),
-    )
-  }
-  title()
-  el('pov').hidden = !pov
-  const credit = el('credit') as HTMLAnchorElement
-  credit.textContent = manifest.credit ?? ''
-  credit.parentElement!.hidden = !manifest.credit
-  if (manifest.sources) credit.href = asset(manifest.sources)
   if (!maps) el('status').textContent = '离线'
+  maps?.tiles.addEventListener('tiles-load-start', () => busy('tiles', true))
+  maps?.tiles.addEventListener('tiles-load-end', () => busy('tiles', false))
   let failed = false
   maps?.tiles.addEventListener('load-model', () => {
     if (!failed) el('status').textContent = 'OpenDGo · 离线'
@@ -205,14 +204,11 @@ async function start() {
     video.pause()
     video.onerror = null
     review.hidden = true
-    title()
-    el('pov').textContent = '对照 POV'
     seek.max = String(length)
     URL.revokeObjectURL(video.src)
     video.removeAttribute('src')
     file.value = ''
   }
-  el('pov').onclick = () => (review.hidden ? file.click() : closeReview())
   file.onchange = () => {
     if (!pov) return
     const src = file.files?.[0]
@@ -226,8 +222,6 @@ async function start() {
       }
       seek.max = String(pov.limit)
       review.hidden = false
-      title(pov.from, pov.to)
-      el('pov').textContent = '返回驾驶'
       if (d === 0) showFrame(first)
       else atDistance()
     }
@@ -279,6 +273,22 @@ async function start() {
     () => el('restart').click(),
     chooseView,
   )
+  const credit = el('credit') as HTMLAnchorElement
+  credit.textContent = manifest.credit ?? ''
+  credit.hidden = !manifest.credit
+  if (manifest.sources) credit.href = asset(manifest.sources)
+  const select = el('routes') as HTMLSelectElement
+  for (const route of routes) select.add(new Option('线路 · ' + (route.title ?? route.id), route.id))
+  select.hidden = routes.length < 2
+  select.value = manifest.id
+  select.onchange = () => {
+    const url = new URL(location.href)
+    url.searchParams.set('route', select.value)
+    url.searchParams.delete('vehicle')
+    url.searchParams.delete('direction')
+    url.searchParams.set('seat', game.tour)
+    location.assign(url)
+  }
   const railAudio = new RailAudio(el('sound'))
   const dir = el('direction') as HTMLSelectElement
   for (const value of ['up', 'down']) {
@@ -299,16 +309,12 @@ async function start() {
     paused = pause
     exterior = false
     d = game.train.distance
-    title()
   })
   window.onkeydown = (e) => {
     if (survey) return
-    if (e.code === 'Escape' && info.open) {
-      info.open = false
-      return
-    }
     if (e.code === 'KeyP' && pov && !e.repeat) {
-      el('pov').click()
+      if (review.hidden) file.click()
+      else closeReview()
       return
     }
     if (!review.hidden) {
@@ -344,6 +350,8 @@ async function start() {
       game.retry()
     }
   }
+  progress(5, '渲染起点区块')
+  let firstFrame = true
   renderer.setAnimationLoop((now) => {
     const dt = Math.max(0, Math.min(0.08, (now - last) / 1000))
     last = now
@@ -509,9 +517,18 @@ async function start() {
         : String(speed)
     el('pause').textContent = d >= length ? '再出发' : paused ? '继续' : '暂停'
     renderCab(scene, dt)
+    if (firstFrame) {
+      firstFrame = false
+      progress(6, '准备就绪')
+      requestAnimationFrame(() => {
+        document.body.classList.remove('booting')
+        el('boot').remove()
+      })
+    }
   })
 }
 start().catch((error) => {
   console.error(error)
-  document.getElementById('status')!.textContent = '加载失败 · ' + error.message
+  document.getElementById('retry')!.hidden = false
+  document.getElementById('phase')!.textContent = '加载失败 · ' + error.message
 })

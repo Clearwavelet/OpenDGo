@@ -25,6 +25,183 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		enumerable: true
 	}) : target, mod));
 	three = __toESM(three, 1);
+	// route-sdk/railway/Understory.ts
+	function plant(shrub) {
+		const p = [], c = [], idx = [];
+		for (let i = 0; i < (shrub ? 16 : 18); i++) {
+			const angle = i * 2.39996, r = Math.sqrt((i + .5) / 18);
+			const put = (d, y, w, t) => {
+				p.push(d * Math.sin(angle) + w * Math.cos(angle), y, d * Math.cos(angle) - w * Math.sin(angle));
+				c.push(t, t * (.91 + .08 * r), t * .75);
+			};
+			const j = p.length / 3;
+			if (shrub) {
+				const h = .15 + i % 6 * .135, d = .11 + .28 * r;
+				put(0, 0, -.012, .2);
+				put(0, 0, .012, .2);
+				put(d, h, 0, .55);
+				put(d * .79, h * .92, 0, .38);
+				put(d + .09, h + .09, -.072, .66);
+				put(d + .082, h + .055, 0, .81);
+				put(d + .09, h + .09, .072, .72);
+				put(d + .22, h + .11, 0, .98);
+				idx.push(j, j + 1, j + 2, j + 3, j + 4, j + 5, j + 3, j + 5, j + 6, j + 4, j + 7, j + 5, j + 5, j + 7, j + 6);
+			} else {
+				const h = (1 - .45 * r) * (.77 + .23 * Math.sin(17 * i)), w = .019 + .015 * r;
+				put(.21 * r, 0, -w, .18);
+				put(.21 * r, 0, w, .18);
+				put(.36 * r, .61 * h, -w * .68, .66);
+				put(.36 * r, .61 * h, w * .68, .66);
+				put(.64 * r, h, 0, 1);
+				idx.push(j, j + 1, j + 2, j + 2, j + 1, j + 3, j + 2, j + 3, j + 4);
+			}
+		}
+		const geo = new three.BufferGeometry();
+		geo.setAttribute("position", new three.Float32BufferAttribute(p, 3));
+		geo.setAttribute("color", new three.Float32BufferAttribute(c, 3));
+		geo.setIndex(idx);
+		geo.computeVertexNormals();
+		return geo;
+	}
+	const shapes = [plant(false), plant(true)];
+	const material = new three.MeshLambertMaterial({
+		side: three.DoubleSide,
+		vertexColors: true
+	});
+	material.onBeforeCompile = (s) => {
+		s.vertexShader = s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    float dist=length((modelViewMatrix * instanceMatrix[3]).xyz);
+    transformed*=1.-smoothstep(25.,49.,dist);`);
+	};
+	function understory(at) {
+		const patches = /* @__PURE__ */ new Map();
+		const up = new three.Vector3(0, 1, 0);
+		const patch = (group, start) => {
+			let state = start + 781;
+			const random = () => (state = Math.imul(1664525, state) + 0x3c6ef35f >>> 0) / 4294967296;
+			const bins = /* @__PURE__ */ new Map();
+			const scatter = (m, x, base, shrub = false, place = at) => {
+				const key = Math.floor(m / 30) * 2 + Number(shrub);
+				const list = bins.get(key) ?? [];
+				bins.set(key, list);
+				const count = shrub ? 4 : 6;
+				for (let i = 0; i < count; i++) {
+					const h = (shrub ? .38 : .17) * (1 + random() * 1.35);
+					const size = shrub ? h * .72 : .22 + random() * .21;
+					const point = place(m + (random() - .5) * (shrub ? .8 : 1.46), x + (random() - .5) * .31, base - .025);
+					const mat = new three.Matrix4().compose(point, new three.Quaternion().setFromAxisAngle(up, random() * 6.28), new three.Vector3(size, h, size));
+					const color = new three.Color(shrub ? 5600061 : 7901258).lerp(new three.Color(shrub ? 0xaac463 : 0xd5bf71), random() ** 2);
+					list.push([mat, color]);
+				}
+			};
+			const flush = () => {
+				for (const [key, list] of bins) {
+					const mesh = new three.InstancedMesh(shapes[key % 2], material, list.length);
+					list.forEach(([mat, color], i) => {
+						mesh.setMatrixAt(i, mat);
+						mesh.setColorAt(i, color);
+					});
+					mesh.receiveShadow = true;
+					mesh.visible = false;
+					group.add(mesh);
+					const id = Math.floor(key / 2);
+					if (!patches.has(id)) patches.set(id, []);
+					patches.get(id).push(mesh);
+				}
+			};
+			return {
+				scatter,
+				flush
+			};
+		};
+		let last = -100;
+		function update(m) {
+			const id = Math.floor(m / 30);
+			if (id === last) return;
+			for (let k = last - 2; k <= last + 2; k++) for (const obj of patches.get(k) ?? []) obj.visible = false;
+			for (let k = id - 2; k <= id + 2; k++) for (const obj of patches.get(k) ?? []) obj.visible = true;
+			last = id;
+		}
+		return {
+			patch,
+			update
+		};
+	}
+	function plantTiles(scene, rows = []) {
+		const group = new three.Group();
+		group.name = "Tile understory";
+		const plants = understory((z, x, y) => new three.Vector3(x, y, z));
+		const patch = plants.patch(group, 0);
+		for (const [m, x, y, z, shrub, sx, sz] of rows) patch.scatter(m, 0, y, !!shrub, (along, dx, base) => {
+			const dz = along - m;
+			return new three.Vector3(x + dx, base + sx * dx + sz * dz, z + dz);
+		});
+		patch.flush();
+		scene.add(group);
+		return plants.update;
+	}
+	// route-sdk/railway/Facade.ts
+	function facadeMaterial(atlas, boxFinish) {
+		const mat = new three.MeshStandardMaterial({
+			vertexColors: true,
+			side: three.DoubleSide,
+			roughness: .9
+		});
+		if (!atlas) return mat;
+		atlas.colorSpace = three.NoColorSpace;
+		atlas.wrapS = atlas.wrapT = three.ClampToEdgeWrapping;
+		mat.normalMap = atlas;
+		if (boxFinish) {
+			mat.vertexColors = false;
+			mat.name = "Facade " + boxFinish;
+		}
+		mat.customProgramCacheKey = () => "facade-" + (boxFinish ?? "mesh");
+		mat.onBeforeCompile = (s) => {
+			s.vertexShader = "attribute vec2 finish; varying vec2 vFinish;\n" + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vFinish=finish;`);
+			if (boxFinish) s.vertexShader = s.vertexShader.replace("attribute vec2 finish;", "").replace("vFinish=finish;", `vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 extent=abs(normal.y)>.5?span.xz:abs(normal.x)>.5?span.zy:span.xy;
+        vNormalMapUv=uv*extent;
+        vFinish=vec2(${{
+				plaster: 0,
+				tile: 2,
+				concrete: 3,
+				metal: 5
+			}[boxFinish]}.0,fract(dot(instanceMatrix[3].xz,vec2(.037,.019))));`);
+			s.fragmentShader = "varying vec2 vFinish;\n" + s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+        float kind=floor(vFinish.x+.5);
+        float seed=vFinish.y;
+        float detail=(1.-smoothstep(22.,95.,length(vViewPosition)))*step(-.5,kind);
+        vec2 metres=vNormalMapUv;
+        // Preserve the physical pitch across wide walls, doors and windows.
+        float span=kind==2.?1.28:kind==1.?1.44:kind==5.?1.6:kind==4.?1.36:2.4;
+        vec2 tile=metres/span+vec2(seed,0.);
+        vec2 scale=vec2(256.)/vec2(864.,576.);
+        vec2 dx=dFdx(tile)*scale,dy=dFdy(tile)*scale;
+        vec2 wallSlope=vec2(0.);
+        float finishRough=.9;
+        float finishMetal=0.;
+        if(detail>0.){
+          vec2 cell=vec2(mod(kind,3.),1.-floor(kind/3.));
+          vec2 tc=cell/vec2(3.,2.)+(fract(tile)+.0625)*scale;
+          vec3 sampleWall=textureGrad(normalMap,tc,dx,dy).rgb;
+          // Stop sampling coarse mip levels before adjacent atlas cells bleed.
+          float crisp=1.-smoothstep(.035,.095,max(length(dx/scale),length(dy/scale)));
+          float relief=detail*crisp;
+          float grain=sampleWall.b-.502;
+          float foot=1.-smoothstep(.22,.6,metres.y);
+          float streak=sin(metres.x*1.8+seed*25.)*sin(metres.x*4.+seed*70.);
+          float stain=exp(-max(0.,metres.y-.3)*1.32)*(.12+.05*streak);
+          diffuseColor.rgb*=max(.3,1.+grain*1.36*relief);
+          diffuseColor.rgb*=1.-detail*(stain+.17*foot);
+          wallSlope=(sampleWall.rg-.502)*1.75*relief;
+          float rough=kind==2.?.46:kind==5.?.55:kind==4.?.8:.91;
+          finishRough=mix(.9,rough-.23*grain*crisp,detail);
+          if(kind==5.)finishMetal=.28*detail;
+        }`).replace("#include <roughnessmap_fragment>", "float roughnessFactor=finishRough;").replace("#include <metalnessmap_fragment>", "float metalnessFactor=finishMetal;").replace("#include <normal_fragment_maps>", "if(detail>0.) normal=normalize(tbn*vec3(wallSlope,1.));");
+		};
+		return mat;
+	}
 	// route-sdk/railway/Landmarks.ts
 	const ivory = 0xe2e1da;
 	const carbon = 3423296;
@@ -37,7 +214,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		5071980
 	];
 	new three.Vector3(0, 1, 0);
-	function landmarks$1(scene, frame, sites, screens, outer) {
+	function landmarks$1(scene, frame, sites, screens, outer, walls) {
 		const cube = new three.BoxGeometry();
 		const paints = [
 			new three.MeshStandardMaterial({ roughness: .84 }),
@@ -53,6 +230,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				depthWrite: false
 			})
 		];
+		if (walls) paints.push(facadeMaterial(walls, "concrete"), facadeMaterial(walls, "tile"));
 		function batch(group) {
 			const rows = paints.map(() => []);
 			function part(c, x, y, z, w, h, d, mat = 0, yaw = 0, roll = 0) {
@@ -68,7 +246,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 						mesh.setColorAt(k, new three.Color(c));
 					});
 					mesh.receiveShadow = true;
-					mesh.castShadow = i === 0;
+					mesh.castShadow = i === 0 || i >= 3;
 					group.add(mesh);
 				});
 			}
@@ -100,7 +278,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				const setback = terrace ? Math.max(0, l - N + 6) * 4.1 : 0;
 				const w = W - setback, center = setback * .5, y = l * step;
 				const face = front - relief;
-				part(wall, center, y + step / 2, -relief / 2, w, step, D - relief);
+				part(wall, center, y + step / 2, -relief / 2, w, step, D - relief, walls ? balcony ? 4 : 3 : 0);
 				const bays = Math.max(2, Math.round(w / (glass ? 1.44 : shop ? 4.6 : hall ? 6 : 3.55))), bay = w / bays;
 				part(terrace || tower || offset || form === "slab" ? ivory : wall, center, y + .07, 0, w + .17, .18, D + .23);
 				for (let i = 0; i < bays; i++) {
@@ -953,6 +1131,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		let current = NaN;
 		async function load(id) {
 			pending.add(id);
+			if (pending.size === 1) window.dispatchEvent(new CustomEvent("opendgo-streets", { detail: true }));
 			try {
 				const res = await fetch(new URL(id + ".json", spec.url));
 				if (!res.ok) throw Error(res.url + " " + res.status);
@@ -966,6 +1145,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				console.error("Street section", id, err);
 			} finally {
 				pending.delete(id);
+				if (!pending.size) window.dispatchEvent(new CustomEvent("opendgo-streets", { detail: false }));
 			}
 		}
 		return (s) => {
@@ -1199,6 +1379,21 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			]
 		]
 	};
+	// route-sdk/railway/StreetMaterials.ts
+	function addStoneDetail(mat, chips) {
+		mat.bumpMap = null;
+		mat.normalMap = chips;
+		const tint = mat.onBeforeCompile;
+		const key = mat.customProgramCacheKey();
+		mat.customProgramCacheKey = () => "chips-" + key;
+		mat.onBeforeCompile = (s, renderer) => {
+			tint.call(mat, s, renderer);
+			s.fragmentShader = s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+      float fine=1.-smoothstep(14.,70.,length(vViewPosition));
+      vec3 chip=texture2D(normalMap,vNormalMapUv).rgb;
+      diffuseColor.rgb*=max(.3,1.+fine*(chip.b-.5)*1.95);`).replace("#include <roughnessmap_fragment>", "float roughnessFactor=.89+(.5-chip.b)*.18*fine;").replace("#include <normal_fragment_maps>", "normal=normalize(tbn*vec3((chip.rg-.5)*2.2*fine,1.));");
+		};
+	}
 	// Routes/odakyu/source/data/short-route.json
 	var short_route_default = [
 		[-55.661, -0],
@@ -17549,6 +17744,68 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 	function asset(file) {
 		return base + "nature/" + file;
 	}
+	// route-sdk/railway/Platform.ts
+	function platformMaterials() {
+		return [
+			"slab",
+			"tactile",
+			"retaining"
+		].map((kind) => {
+			const dots = kind === "tactile", wall = kind === "retaining";
+			const n = 256, period = dots ? .6 : 2.4;
+			const rgb = new Uint8Array(n * n * 4);
+			const relief = new Uint8Array(n * n);
+			let seed = 1581;
+			const noise = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296 - .5;
+			const panels = Array.from({ length: 32 }, noise);
+			const streak = Array.from({ length: n }, noise);
+			for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+				const i = y * n + x;
+				const u = x / (dots || wall ? 128 : 64);
+				const v = y / (dots ? 128 : wall ? 64 : 32);
+				const edge = Math.min(u % 1, 1 - u % 1, v % 1, 1 - v % 1);
+				const joint = Math.max(0, 1 - edge * (dots ? 55 : 30));
+				const radius = Math.hypot(u * 5 % 1 - .5, v * 5 % 1 - .5);
+				const bump = dots ? three.MathUtils.smoothstep(.24 - radius, 0, .1) : 0;
+				const pit = wall && Math.hypot(u * 2 % 1 - .5, v % 1 - .5) < .04 ? 1 : 0;
+				const grain = noise();
+				const tone = 218 + panels[Math.floor(v) * 4 + Math.floor(u)] * 24 + grain * (dots ? 16 : 48) - joint * 79 + bump * 24 - pit * 85 + (wall ? streak[x] * 19 + Math.sin(u * Math.PI * 4) * 6 : 0);
+				rgb.set([
+					tone,
+					tone,
+					tone - 3,
+					255
+				].map((c) => Math.min(255, c)), i * 4);
+				relief[i] = 92 + grain * (dots ? 6 : 32) + 145 * bump - joint * 60 - pit * 45;
+			}
+			const map = new three.DataTexture(rgb, n, n);
+			map.colorSpace = three.SRGBColorSpace;
+			const bumpMap = new three.DataTexture(relief, n, n, three.RedFormat);
+			for (const tex of [map, bumpMap]) {
+				tex.wrapS = tex.wrapT = three.RepeatWrapping;
+				tex.generateMipmaps = true;
+				tex.minFilter = three.LinearMipmapLinearFilter;
+				tex.magFilter = three.LinearFilter;
+				tex.anisotropy = 4;
+				tex.needsUpdate = true;
+			}
+			const mat = new three.MeshStandardMaterial({
+				map,
+				bumpMap,
+				bumpScale: dots ? .009 : .006,
+				roughness: dots ? .62 : .89
+			});
+			mat.name = "Platform " + kind;
+			mat.customProgramCacheKey = () => "platform-" + period;
+			mat.onBeforeCompile = (shader) => {
+				shader.vertexShader = shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>
+        vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 metres=abs(normal.y)>.5?span.xz:abs(normal.x)>.5?span.zy:span.xy;
+        vMapUv=vBumpMapUv=(uv-.5)*metres/${period}+.5;`);
+			};
+			return mat;
+		});
+	}
 	// Routes/odakyu/source/track/Streetfronts.ts
 	const buildings = {
 		602: [
@@ -17972,7 +18229,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		const [front, inbound, outbound, cap, depth] = buildings[m];
 		const house = floors <= 3;
 		const roof = base + floors * 3.2, half = span / 2;
-		const masonry = cap === "brick" || m === 1165 || m === 1073 || m === 2120 || m === 2150 ? "brick" : m === 2170 || m === 628 ? "rib" : "panel";
+		const masonry = cap === "brick" || m === 1165 || m === 1073 || m === 2120 || m === 2150 ? "brick" : m === 2170 || m === 628 ? "sheetWall" : house ? "renderedWall" : "tiledWall";
 		const body = (col, x, y, z, w, h, l, kind = "box") => box(col, X(x), y, z, w, h, l, kind);
 		const line = (col, x, y, z, x2, y2, z2, w) => bar(col, [
 			X(x),
@@ -18399,14 +18656,14 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		}
 		function platform(m, edge, s, width, main) {
 			const x = edge + s * width / 2;
-			box(3618361, x, .76, 0, width - .45, 1.5, 2.08, "concrete");
+			box(3618361, x, .76, 0, width - .45, 1.5, 2.08, "retaining");
 			box(main ? 0xe9d9bd : 9539724, x, 1.93, 0, width, .25, 2.1, "paving");
 			box(8749435, edge + s * .24, 1.62, 0, .24, .46, .22);
 			box(5656392, edge + s * .17, 1.77, 0, .22, .14, 2.08);
 			box(0xd2a439, edge + s * .12, 1.54, 0, .038, .037, 2.05);
 			for (let i = 0; i < 5; i++) box(0xd5d1c7, edge + s * (.045 + i * .053), 2.07, 0, .038, .035, 2.05);
 			if (!main || s === 1) {
-				box(0xffffff, edge + s * .65, 2.073, 0, .36, .032, 2.06, "tactile");
+				box(0xf7ba32, edge + s * .65, 2.073, 0, .36, .032, 2.06, "tactile");
 				if (main) box(0xbd5538, edge + s * .32, 2.07, 0, .088, .03, 2.06);
 			}
 		}
@@ -19506,7 +19763,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			"flats"
 		]
 	];
-	function buildNearScene(frame, length) {
+	function buildNearScene(frame, length, walls) {
 		const scene = new three.Group(), cube = new three.BoxGeometry();
 		const chunks = /* @__PURE__ */ new Map();
 		const steel = 5463136, white = 0xe6e3d8, dark = 3290939, teal = 6925739;
@@ -19707,9 +19964,9 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 					const edge = transfer ? side < 0 ? 19.3 : 1.7 : side < 0 ? -1.7 : island || transfer ? 1.7 : pitch(d) + 1.7;
 					const width = island ? 6.6 : transfer ? 4.7 : 4.5;
 					const x = edge + side * width / 2;
-					box(5526614, x, .7, 0, width - .3, 2.5, 2.64);
-					box(0xb5b4ab, x, 1.89, 0, width, .35, 2.64);
-					box(0xf7cf4f, edge + side * .59, 2.082, 0, .36, .035, 2.59);
+					box(5526614, x, .7, 0, width - .3, 2.5, 2.64, "retaining");
+					box(0xb5b4ab, x, 1.89, 0, width, .35, 2.64, "paving");
+					box(0xf7cf4f, edge + side * .59, 2.082, 0, .36, .035, 2.59, "tactile");
 					box(0xe7e3d8, edge + side * .12, 2.08, 0, .2, .04, 2.59);
 					const covered = style !== "timber" || m < 1660;
 					if (!terminal && covered) {
@@ -19874,6 +20131,15 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		}
 		const solid = new three.MeshLambertMaterial(), light = new three.MeshBasicMaterial();
 		const materials = surfaceMaterials();
+		materials.renderedWall = facadeMaterial(walls, "plaster");
+		materials.tiledWall = facadeMaterial(walls, "tile");
+		materials.sheetWall = facadeMaterial(walls, "metal");
+		const [paving, tactile, retaining] = platformMaterials();
+		Object.assign(materials, {
+			paving,
+			tactile,
+			retaining
+		});
 		materials.window = new three.MeshStandardMaterial({
 			roughness: .15,
 			metalness: .5,
@@ -20355,7 +20621,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			at
 		};
 	}
-	function buildTrack() {
+	function buildTrack(chips) {
 		const length = legacyLength;
 		const group = new three.Group();
 		const batches = /* @__PURE__ */ new Map();
@@ -20440,6 +20706,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
       float shade=mix(.54,1.,smoothstep(.16,.38,line));
       diffuseColor.rgb*=gray*vec3(1.19,1.08,.98)*grime*mix(shade,1.,smoothstep(.97,1.22,nearRail));`);
 		};
+		if (chips) addStoneDetail(ballast, chips);
 		group.add(new three.Mesh(bed, ballast));
 		for (let d = 0; d < length; d += .625) {
 			const a = frame(d);
@@ -24030,6 +24297,41 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			for (const group of groups) group.visible = Math.abs(group.userData.centre - d) < 420;
 		};
 	}
+	// route-sdk/railway/SectionQueue.ts
+	function sectionQueue(build, install) {
+		const jobs = /* @__PURE__ */ new Map();
+		function advance(key, job, deadline) {
+			do {
+				const result = job.next();
+				if (result.done) {
+					install(key, result.value);
+					jobs.delete(key);
+					return;
+				}
+			} while (performance.now() < deadline);
+		}
+		return {
+			retain(visible) {
+				for (const key of jobs.keys()) if (!visible(key)) jobs.delete(key);
+			},
+			request(key, immediate) {
+				const job = jobs.get(key) ?? build(key);
+				if (immediate) {
+					window.dispatchEvent(new Event("opendgo-chunk"));
+					advance(key, job, 1e400);
+				} else jobs.set(key, job);
+			},
+			update() {
+				if (!jobs.size) return;
+				window.dispatchEvent(new Event("opendgo-chunk"));
+				const deadline = performance.now() + 2;
+				for (const [key, job] of jobs) {
+					advance(key, job, deadline);
+					if (performance.now() >= deadline) break;
+				}
+			}
+		};
+	}
 	// route-sdk/railway/Tunnel.ts
 	function liningMaterial(map) {
 		const m = new three.MeshStandardMaterial({
@@ -24286,7 +24588,8 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				bumpMap: c.gravel,
 				bumpScale: .085,
 				roughness: .93
-			})
+			}),
+			...platformMaterials()
 		];
 		c.gravel.anisotropy = 8;
 		surfaces[3].onBeforeCompile = (shader) => {
@@ -24298,12 +24601,13 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
       diffuseColor.rgb*=vec3(1.13,1.02,.94)*grit*oil;
     `);
 		};
+		if (c.chips) addStoneDetail(surfaces[3], c.chips);
 		const soil = new three.MeshLambertMaterial({
 			vertexColors: true,
 			side: three.DoubleSide
 		});
 		const groups = /* @__PURE__ */ new Map();
-		const materialIndex = (color) => color === lamp ? 2 : color === bed ? 3 : color === rail ? 1 : 0;
+		const materialIndex = (color) => color === 0xc1bfb5 ? 4 : color === 0xe4b443 ? 5 : color === 8879991 ? 6 : color === lamp ? 2 : color === bed ? 3 : color === rail ? 1 : 0;
 		const signMaterials = /* @__PURE__ */ new Map();
 		function sign(name, code) {
 			const cached = signMaterials.get(code);
@@ -24329,7 +24633,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			return material;
 		}
 		const lanes = trackLanes(c);
-		function build(id) {
+		function* build(id) {
 			const liningChunk = tunnelChunk();
 			const group = new three.Group();
 			const batches = surfaces.map(() => []);
@@ -24342,6 +24646,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			const begin = c.start + id * 200;
 			const end = Math.min(c.end, begin + 200);
 			for (let s = begin, j = id * 80; s < end - 1e-6; s += 2.5, j++) {
+				if (j % 8 === 0) yield;
 				const next = Math.min(s + 2.5, end), mid = (s + next) / 2;
 				const a = c.frame(s), b = c.frame(next), f = c.frame(mid);
 				const left = lanes(s), right = lanes(next);
@@ -24783,8 +25088,16 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			liningChunk.finish(group, lining);
 			return group;
 		}
+		const queue = sectionQueue(build, (k, group) => {
+			groups.set(k, group);
+			scene.add(group);
+		});
+		let previous = NaN;
 		return (m) => {
 			const id = Math.floor((m - c.start) / 200);
+			if (id === previous) return queue.update();
+			previous = id;
+			queue.retain((k) => Math.abs(k - id) <= 5);
 			for (const [k, g] of groups) if (k < id - 5 || k > id + 5) {
 				scene.remove(g);
 				g.traverse((o) => {
@@ -24793,23 +25106,40 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				});
 				groups.delete(k);
 			}
-			for (let k = Math.max(0, id - 5); k <= id + 5 && c.start + k * 200 < c.end; k++) {
-				if (groups.has(k)) continue;
-				const g = build(k);
-				groups.set(k, g);
-				scene.add(g);
+			for (const delta of [
+				0,
+				1,
+				-1,
+				2,
+				-2,
+				3,
+				-3,
+				4,
+				-4,
+				5,
+				-5
+			]) {
+				const k = id + delta;
+				if (k < 0 || c.start + k * 200 >= c.end || groups.has(k)) continue;
+				queue.request(k, Math.abs(delta) <= 1);
 			}
+			queue.update();
 		};
 	}
 	// Routes/odakyu/source/scene.ts
-	function mount(scene, { fleet }) {
+	function mount(scene, { fleet, data }) {
 		const lanes = trackLanes(plan);
-		const updateLandmarks = landmarks$1(scene, frame, landmarks, screens, (m) => lanes(m)[3][0]);
-		const rails = buildTrack();
+		const walls = new three.TextureLoader().load(asset("walls.png"));
+		const updateLandmarks = landmarks$1(scene, frame, landmarks, screens, (m) => lanes(m)[3][0], walls);
+		const chips = new three.TextureLoader().load(asset("chips.png"));
+		chips.wrapS = chips.wrapT = three.RepeatWrapping;
+		chips.repeat.set(1.65, .72);
+		const rails = buildTrack(chips);
 		rails.traverse((obj) => obj.receiveShadow = true);
-		const city = buildNearScene(frame, legacyLength);
+		const city = buildNearScene(frame, legacyLength, walls);
 		scene.add(rails, city);
 		const foliage = texture("foliage.webp");
+		const plants = plantTiles(scene, data);
 		const nature = createEnvironment(scene, foliage);
 		const updateStreets = streets(scene, {
 			fleet,
@@ -24828,6 +25158,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		const update = corridor(scene, {
 			aerialGround: true,
 			end: length + 120,
+			chips,
 			gravel,
 			concrete,
 			shield: shield.map((p) => p.map(distance)),
@@ -24844,6 +25175,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		return Object.assign((s) => {
 			rails.visible = city.visible = s < legacyLength + 700;
 			updateLandmarks(s);
+			plants(s);
 			nature(s);
 			updateStreets(s);
 			update(s);
