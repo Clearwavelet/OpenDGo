@@ -1,0 +1,17 @@
+江ノ島電鉄線　鎌倉 → 藤沢　OpenDGo
+国土数値情報（鉄道データ N02-23）を加工　https://nlftp.mlit.go.jp/ksj/
+国土地理院 標高タイル DEM5A・DEM を加工　https://maps.gsi.go.jp/development/ichiran.html
+国土交通省 Project PLATEAU 3D都市モデル 藤沢市 2025・鎌倉市 2024 を加工
+https://www.mlit.go.jp/plateau/
+線路勾配、制限速度、分岐位置、運転時刻はシミュレーション用の推定値です。
+Natural materials and sky · Poly Haven · CC0
+https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky — Greg Zaal, Jarod Guest
+https://polyhaven.com/a/japanese_zelkova_bark — Charlotte Baglioni
+https://polyhaven.com/a/island_tree_02 — Rob Tuytel, Rico Cilliers
+https://polyhaven.com/a/grass_medium_01 — Rob Tuytel, Rico Cilliers
+https://polyhaven.com/a/concrete_wall_004 — Dario Barresi, Charlotte Baglioni
+https://polyhaven.com/a/rocky_gravel — Dario Barresi, Dimitrios Savva
+国土地理院 シームレス空中写真・地理院地図Vector（道路、建物、水域、鉄道）を加工 https://maps.gsi.go.jp/development/ichiran.html
+
+Road vehicles — Mint, CC0 1.0 · traffic/sources.txt · https://github.com/mintdotgg/free-3d-models
+Aerial segmentation — https://huggingface.co/RyanQchiqache/mask2former-large-dlr-skyscapes (model card MIT)

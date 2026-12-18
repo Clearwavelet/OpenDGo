@@ -1,7 +1,7 @@
 """GSI road centre lines -> terrain-fitted streets, curb furniture and planting."""
 
-from ground import vectors, rail, track, root, package, out, np, cv2, path, masks
-from ortho import pixels, keys
+from ground import rail, track, root, package, out, np, cv2, path, masks
+from ortho import pixels, keys, vectors
 from index import local, save, read
 from collections import defaultdict, Counter
 from functools import lru_cache

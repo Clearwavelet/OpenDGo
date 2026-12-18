@@ -1,4 +1,4 @@
-export function mount(THREE, geometryUtils, base, scene) {
+export function mount(THREE, geometryUtils, base, scene, context) {
 var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_js) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 	// \0rolldown/runtime.js
@@ -618,24 +618,42 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			.28
 		]
 	];
+	// route-sdk/railway/Traffic.ts
+	function trafficBatch(group, fleet, cars) {
+		if (!cars.length) return;
+		fleet.then((models) => {
+			const lengths = [
+				4.38,
+				4.26,
+				4.45,
+				4.46,
+				4.45
+			];
+			models.forEach((source, index) => {
+				const poses = cars.filter((c) => Math.abs(c[2]) % models.length === index);
+				if (!source || !poses.length) return;
+				source.updateMatrixWorld(true);
+				const bounds = new three.Box3().setFromObject(source);
+				const scale = lengths[index] / (bounds.max.z - bounds.min.z);
+				const center = bounds.getCenter(new three.Vector3());
+				const normalize = new three.Matrix4().makeScale(scale, scale, scale).multiply(new three.Matrix4().makeTranslation(-center.x, -bounds.min.y, -center.z));
+				source.traverse((part) => {
+					if (!(part instanceof three.Mesh)) return;
+					const mesh = new three.InstancedMesh(part.geometry, part.material, poses.length);
+					poses.forEach(([pos, q], i) => mesh.setMatrixAt(i, new three.Matrix4().makeRotationFromQuaternion(q).setPosition(pos).multiply(normalize).multiply(part.matrixWorld)));
+					mesh.receiveShadow = true;
+					mesh.name = "Road vehicles";
+					group.add(mesh);
+				});
+			});
+		});
+	}
 	// route-sdk/railway/Streets.ts
 	const up$3 = new three.Vector3(0, 1, 0);
 	const steel$2 = 6514534;
 	const concrete = 0xa19e94;
 	const rubber = 2105892;
 	const v = (a) => new three.Vector3().fromArray(a);
-	const paint$1 = [
-		0xe9ece9,
-		0xd7d7d1,
-		0xf2f0e5,
-		4213074,
-		1713457,
-		0x9ca7b2,
-		7502717,
-		5465977,
-		9386294,
-		0xc4cdd0
-	];
 	function streets(scene, spec) {
 		const box = new three.BoxGeometry();
 		const cylinder = new three.CylinderGeometry(.5, .5, 1, 12);
@@ -767,56 +785,18 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				mesh.receiveShadow = true;
 				group.add(mesh);
 			}
-			for (const car of data.cars) {
+			trafficBatch(group, spec.fleet, data.cars.map((car) => {
 				const [, , , yaw, slope, model, color] = car;
-				const origin = v(car), body = paint$1[color];
-				const q = new three.Quaternion().setFromEuler(new three.Euler(-Math.atan(slope), yaw, 0, "YXZ"));
-				const local = (x, y, z) => new three.Vector3(x, y, z).applyQuaternion(q).add(origin);
-				const part = (c, x, y, z, w, h, l, tilt = 0, kind = 4) => {
-					put(kind, c, local(x, y, z), w, h, l, q.clone().multiply(new three.Quaternion().setFromAxisAngle(new three.Vector3(1, 0, 0), tilt)));
-				};
-				const van = model === 0, sedan = model === 1;
-				const width = van ? 1.48 : 1.73, L = van ? 3.38 : sedan ? 4.54 : 4.02, H = van ? 1.87 : sedan ? 1.46 : 1.65;
-				const front = L * .5, roofFront = van ? .94 : sedan ? .38 : .47, back = van ? -1.51 : sedan ? -1.3 : -1.64;
-				const top = H - .09, wind = van ? .37 : .64, glass = 2504771;
-				put(8, 0xffffff, local(0, .008, 0), width * 1.61, 1, L * 1.32, q);
-				part(2632492, 0, .34, 0, width * .92, .2, L - .18, 0, 0);
-				part(body, 0, .645, 0, width, .57, L - .08);
-				part(body, 0, .91, (roofFront + wind + front) * .5, width - .09, .11, front - roofFront - wind, -.075);
-				part(glass, 0, (.91 + top) / 2, (back + roofFront) / 2, width - .16, top - .91, roofFront - back);
-				part(body, 0, H - .048, (back + roofFront) / 2, width - .19, .098, roofFront - back + .06);
-				const rise = top - .91;
-				for (const side of [-1, 1]) {
-					const run = side === 1 ? wind : sedan ? -.6 : -.12;
-					const dz = side === 1 ? roofFront : back;
-					const angle = -Math.atan2(run, rise);
-					part(glass, 0, .91 + rise * .5, dz + run / 2, width - .16, Math.hypot(run, rise), .045, angle);
-					for (const s of [-1, 1]) part(body, s * (width / 2 - .068), .91 + rise * .5, dz + run / 2, .058, Math.hypot(run, rise), .075, angle);
-					const x = side * (width / 2 - .055);
-					part(body, x, 1.02 + rise * .32, (back + roofFront) / 2, .055, rise + .04, .085);
-					part(rubber, x, .92, (back + roofFront) / 2, .06, .047, roofFront - back);
-					part(body, side * (width / 2 + .065), 1.04, roofFront + .12, .18, .116, .125);
-					for (const z of [-.66, .35]) {
-						part(0xa4a49c, side * width / 2, .8, z, .04, .04, .18);
-						part(4474692, side * width / 2, .645, z - .16, .012, .51, .014, 0, 0);
-					}
-					for (const z of [-L * .32, L * .32]) {
-						part(rubber, side * (width / 2 - .065), .299, z, .19, .592, .592, 0, 3);
-						part(0xa9abad, side * (width / 2 + .034), .299, z, .018, .338, .338, 0, 3);
-						part(steel$2, side * (width / 2 + .046), .299, z, .018, .143, .143, 0, 3);
-					}
-					part(3423042, side * width * .34, .776, front - .016, .415, .172, .06);
-					part(0xdee4e3, side * width * .34, .776, front + .01, .354, .112, .042);
-					part(0xe89132, side * width * .45, .776, front + .022, .058, .112, .029);
-					part(4277578, side * .28, 1.01, roofFront + wind * .91 + .035, .43, .02, .025);
-					part(rubber, side * .28, .446, front + .04, .23, .083, .021, 0, 0);
-					part(9904930, side * width * .36, .753, -front + .025, .257, .24, .056);
-					part(rubber, 0, .41, front * side, width - .09, .112, .073, 0, 0);
-					part(van ? 0xe7b82e : 0xe7e6d9, 0, .581, front * side, .334, .166, .024);
-				}
-				for (let i = 0; i < 3; i++) part(steel$2, 0, .68 + .051 * i, front + .002, width * .45, .013, .014);
-				part(rubber, 0, .735, front - .028, width * .48, .14, .03, 0, 0);
-			}
+				return [
+					v(car),
+					new three.Quaternion().setFromEuler(new three.Euler(-Math.atan(slope), yaw, 0, "YXZ")),
+					model === 1 ? 1 : model === 2 ? 3 : [
+						0,
+						2,
+						4
+					][color % 3]
+				];
+			}));
 			function tip(p, x, y) {
 				return v(p).add(new three.Vector3(Math.cos(p[3]) * x, y, -Math.sin(p[3]) * x));
 			}
@@ -824,14 +804,14 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				const q = new three.Quaternion().setFromAxisAngle(up$3, p[3]);
 				const pole = (kind, col, x, y, w, h, d = w) => put(kind, col, tip(p, x, y), w, h, d, q);
 				if (p[4] === 3) {
-					pole(2, steel$2, 0, 2.85, .158, 6);
+					pole(2, steel$2, 0, 2.3, .158, 7.1);
 					pole(1, steel$2, 0, .51, .243, 1.13);
 					beam(steel$2, tip(p, 0, 5.6), tip(p, p[5] * 1.14, 5.97), .083);
 					pole(0, 0xcacbc9, p[5] * 1.27, 5.97, .71, .12, .22);
 					pole(0, 0xf3f2dd, p[5] * 1.27, 5.9, .55, .05, .18);
 					continue;
 				}
-				pole(2, concrete, 0, 5.28, .365, 11.62);
+				pole(2, concrete, 0, 4.78, .365, 12.62);
 				for (const y of [
 					1.12,
 					1.88,
@@ -24542,7 +24522,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 						post(0xb8bc95, x, 7.98, half * 2 - 1.24, .22, .23);
 					}
 				} else if (j % 18 === 0) {
-					for (const x of [-2.68, outer + 2.68]) post(steel, x, 4.42, .27, 8.5);
+					for (const x of [-2.68, outer + 2.68]) post(steel, x, 3.89, .27, 9.56);
 					for (const y of [7.65, 8.44]) post(steel, centre, y, outer + 5.8, .16, .2);
 					for (let x = -2.55; x < outer + 2.45; x += 1.2) {
 						const d = f.at(x + 1.2, 8.44).sub(f.at(x, 7.65));
@@ -24822,7 +24802,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		};
 	}
 	// Routes/odakyu/source/scene.ts
-	function mount(scene) {
+	function mount(scene, { fleet }) {
 		const lanes = trackLanes(plan);
 		const updateLandmarks = landmarks$1(scene, frame, landmarks, screens, (m) => lanes(m)[3][0]);
 		const rails = buildTrack();
@@ -24832,6 +24812,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		const foliage = texture("foliage.webp");
 		const nature = createEnvironment(scene, foliage);
 		const updateStreets = streets(scene, {
+			fleet,
 			...streets_default,
 			...streetDetails,
 			frame,
@@ -24873,5 +24854,5 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 	return exports;
 })({}, THREE, geometryUtils);
 
-authored.setAssetBase(base); return authored.mount(scene)
+authored.setAssetBase(base); return authored.mount(scene, context)
 }

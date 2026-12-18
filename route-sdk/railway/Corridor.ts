@@ -316,7 +316,7 @@ export function corridor(scene: T.Scene, c: Corridor) {
             post(0xb8bc95, x, 7.98, half * 2 - 1.24, 0.22, 0.23)
           }
       } else if (j % 18 === 0) {
-        for (const x of [-2.68, outer + 2.68]) post(steel, x, 4.42, 0.27, 8.5)
+        for (const x of [-2.68, outer + 2.68]) post(steel, x, 3.89, 0.27, 9.56)
         for (const y of [7.65, 8.44]) post(steel, centre, y, outer + 5.8, 0.16, 0.2)
         for (let x = -2.55; x < outer + 2.45; x += 1.2) {
           const d = f.at(x + 1.2, 8.44).sub(f.at(x, 7.65))

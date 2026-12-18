@@ -3,13 +3,13 @@ import math, subprocess, json, zipfile, hashlib, urllib.parse, heapq
 import numpy as np, shapely, pyproj
 from concurrent.futures import ThreadPoolExecutor
 
-import sys
+import sys, os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from project import root, project, sdk, models, package
 
 cache = root / "work/route"
-out = root / "output/route"
+out = root / "output/route" / os.environ.get("OPENDGO_SECTION", "")
 for d in (cache, out, cache / "indices", cache / "raw"):
     d.mkdir(exist_ok=True, parents=True)
 

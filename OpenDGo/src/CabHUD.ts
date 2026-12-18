@@ -1,8 +1,8 @@
-import { notches, type Service } from './PhysicsEngine'
+import { notches, stopTolerance, type Service, type TourView } from './PhysicsEngine'
 import './cab.css'
 const clock = (s: number) => new Date((s + 28080) * 1000).toISOString().slice(11, 19)
 function dial(id: string, max: number, color: string) {
-  return `<svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="75" fill="none" stroke="#ffffff" stroke-width="2"/>${Array.from({ length: 41 }, (_, i) => `<g transform="rotate(${-130 + i * 6.5} 80 80)"><path d="M80 11v${i % 5 ? 5 : 10}" stroke="currentColor" stroke-width="${i % 5 ? 1 : 2}"/>${i % 5 ? '' : `<text transform="rotate(${130 - i * 6.5} 80 31)" x="80" y="34" fill="currentColor" font-size="9" text-anchor="middle">${(max * i) / 40}</text>`}</g>`).join('')}<path id="${id}Needle" d="M77 40L80 9L83 40Z" fill="${color}"/><text id="${id}" x="80" y="91" text-anchor="middle" font-size="36" font-weight="700" fill="${color}"></text><text x="80" y="111" font-size="12" fill="currentColor" text-anchor="middle">${id === 'km' ? 'km/h' : 'BC · kPa'}</text></svg>`
+  return `<svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="75" fill="none" stroke="#ffffff" stroke-width="2"/>${Array.from({ length: 41 }, (_, i) => `<g transform="rotate(${-130 + i * 6.5} 80 80)"><path d="M80 11v${i % 5 ? 5 : 10}" stroke="currentColor" stroke-width="${i % 5 ? 1 : 2}"/>${i % 5 ? '' : `<text transform="rotate(${130 - i * 6.5} 80 31)" x="80" y="34" fill="currentColor" font-size="9" text-anchor="middle">${(max * i) / 40}</text>`}</g>`).join('')}${id === 'km' ? '<path id="limitTick" d="M75 4H85L80 14Z" stroke="white" stroke-width="1" fill="#e44028"/>' : ''}<path id="${id}Needle" d="M77 40L80 9L83 40Z" fill="${color}"/><text id="${id}" x="80" y="91" text-anchor="middle" font-size="36" font-weight="700" fill="${color}"></text><text x="80" y="111" font-size="12" fill="currentColor" text-anchor="middle">${id === 'km' ? 'km/h' : 'BC · kPa'}</text></svg>`
 }
 export class CabHUD {
   root = document.createElement('div')
@@ -32,7 +32,9 @@ export class CabHUD {
   private follow: (position: number) => void
   bindProgress(game: Service, key: string, onChange: (pause: boolean) => void) {
     const select = document.querySelector<HTMLSelectElement>('#origin')!
-    game.stops.slice(0, -1).forEach((s, i) => select.add(new Option(s.code + '　' + s.name, String(i))))
+    game.stops
+      .slice(0, -1)
+      .forEach((s, i) => !s.signalOnly && select.add(new Option(s.code + '　' + s.name, String(i))))
     const status = document.getElementById('saveStatus')!
     const menu = this.root.querySelector('details')!
     const load = document.querySelector<HTMLButtonElement>('#load')!
@@ -72,7 +74,7 @@ export class CabHUD {
       menu.open = false
     }
     document.getElementById('begin')!.onclick = () => {
-      game.startAt(select.selectedIndex)
+      game.startAt(Number(select.value))
       sync(false)
     }
     document.getElementById('save')!.onclick = () => {
@@ -101,20 +103,24 @@ export class CabHUD {
       }
     }
   }
-  constructor(game: Service, id: string, view: () => void, toggle: () => void, reset: () => void) {
+  constructor(
+    game: Service,
+    id: string,
+    view: () => void,
+    toggle: () => void,
+    reset: () => void,
+    tour: (seat: TourView) => void,
+  ) {
     const root = this.root
     root.id = 'cab'
-    root.innerHTML = `<button id="resume" hidden>已暂停 · 点击继续 / Esc</button><div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit"></strong></div>
- <div class="gauges">${dial('km', 160, '#006597')}${dial('bc', 400, '#9a4905')}<div id="grade"></div></div>
+    root.innerHTML = `<button id="resume" hidden>已暂停 · 点击继续 / Esc</button><div class="gauges"><div class="speedFace">${dial('km', 160, '#006597')}<div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit" title="当前限速"></strong></div></div>${dial('bc', 400, '#9a4905')}<div id="grade"></div></div>
  <div class="arrival"><div id="station"></div><div id="remaining"></div><div id="ruler"><i></i></div><div id="times"></div><div id="notice"></div></div>
- <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><label for="origin">发车站</label><select id="origin"></select><button id="begin">从此站出发</button><button id="save">保存进度</button><button id="load">读取存档</button><output id="saveStatus" aria-live="polite"></output><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="horn">鸣笛 Space</button></div></details>
+ <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><select id="tourMode" aria-label="游戏模式和视角"><option value="manual">手动驾驶</option><option value="cab">游览模式 · 驾驶员视角</option><option value="left">游览模式 · 左侧车窗</option><option value="right">游览模式 · 右侧车窗</option></select><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><label for="origin">发车站</label><select id="origin"></select><button id="begin">从此站出发</button><button id="save">保存进度</button><button id="load">读取存档</button><output id="saveStatus" aria-live="polite"></output><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="horn">鸣笛 Space</button></div></details>
+ <div id="tourBar" hidden><span id="tourStatus"></span><div class="seats"><button data-seat="left">左窗</button><button data-seat="cab">驾驶员</button><button data-seat="right">右窗</button><button id="tourPause">暂停</button><button data-seat="manual">接管</button></div></div>
  <div class="lever"><div id="timetable" aria-label="可拖动时刻表"><div id="line"></div></div><div class="steps">${notches.map((n) => '<button>' + n + '</button>').join('')}</div></div>`
     const scroll = root.querySelector<HTMLElement>('#timetable')!
     const line = root.querySelector<HTMLElement>('#line')!
-    this.scale = Math.max(
-      0.32,
-      112 / Math.min(...game.stops.slice(1).map((st, i) => st.m - game.stops[i].m)),
-    )
+    this.scale = Math.max(0.32, 112 / Math.min(...game.stops.slice(1).map((st, i) => st.m - game.stops[i].m)))
     line.style.width = 128 + game.stops.at(-1)!.m * this.scale + 'px'
     game.stops.forEach((st, i) => {
       const node = document.createElement('span')
@@ -185,7 +191,16 @@ export class CabHUD {
       if (!menu.contains(e.target as Node)) menu.open = false
     })
     document.body.append(root)
-    const fleet = root.querySelector('select')!
+    const mode = root.querySelector<HTMLSelectElement>('#tourMode')!
+    mode.onchange = () => {
+      tour(mode.value as TourView)
+      mode.blur()
+    }
+    root
+      .querySelectorAll<HTMLButtonElement>('[data-seat]')
+      .forEach((button) => (button.onclick = () => tour(button.dataset.seat as TourView)))
+    const fleet = root.querySelector<HTMLSelectElement>('#fleet')!
+    fleet.add(new Option('江之电 · 绿米色短编组', 'enoden'))
     fleet.value = id
     fleet.onchange = () => {
       const url = new URL(location.href)
@@ -200,6 +215,7 @@ export class CabHUD {
       game.dual = !game.dual
     })
     on('view', view)
+    on('tourPause', toggle)
     on('hold', toggle)
     on('resume', toggle)
     on('reset', reset)
@@ -214,10 +230,33 @@ export class CabHUD {
       ['bc', t.pressure, 400],
     ] as const) {
       e(id).textContent = String(Math.round(v))
-      e(id + 'Needle').setAttribute(
-        'transform',
-        'rotate(' + (-130 + Math.min(1, v / max) * 260) + ' 80 80)',
-      )
+      e(id + 'Needle').setAttribute('transform', 'rotate(' + (-130 + Math.min(1, v / max) * 260) + ' 80 80)')
+    }
+    const auto = g.tour !== 'manual'
+    this.root.classList.toggle('touring', auto)
+    this.root.classList.toggle('windowSeat', !exterior && (g.tour === 'left' || g.tour === 'right'))
+    e('tourBar').hidden = !auto
+    const mode = e('tourMode') as HTMLSelectElement
+    if (mode.value !== g.tour) mode.value = g.tour
+    if (auto) {
+      const state =
+        g.phase === 'done'
+          ? '已到终点'
+          : paused
+            ? '已暂停'
+            : g.phase === 'dwell'
+              ? (g.target.signalOnly ? '会车' : '停站') + ' ' + Math.ceil(g.dwell) + ' s'
+              : g.correcting
+                ? '倒车对标'
+                : g.phase === 'emergency'
+                  ? '紧急制动'
+                  : '下一站'
+      e('tourStatus').textContent =
+        '自动驾驶 · ' + state + ' ' + g.target.name + '　' + Math.round(t.speed) + ' km/h'
+      e('tourPause').textContent = paused ? '继续' : '暂停'
+      this.root
+        .querySelectorAll<HTMLButtonElement>('[data-seat]')
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.seat === g.tour && !exterior)))
     }
     this.follow(64 + t.distance * this.scale)
     this.stopLabels.forEach((label, i) => {
@@ -251,10 +290,14 @@ export class CabHUD {
       line.dataset.next = String(g.next)
       line.querySelectorAll('span').forEach((node, i) => node.classList.toggle('target', i === g.next))
     }
-    e('grade').textContent =
-      '坡度 ' + (t.grade > 0 ? '+' : '') + t.grade.toFixed(1) + ' ‰　积分 ' + g.score
+    e('grade').textContent = '坡度 ' + (t.grade > 0 ? '+' : '') + t.grade.toFixed(1) + ' ‰　积分 ' + g.score
     e('aspect').textContent = g.signal + ' ' + { G: '进行', Y: '减速', YY: '注意', R: '停止' }[g.signal]
     e('lamp').className = g.signal
+    e('limitTick').setAttribute(
+      'transform',
+      'rotate(' + (-130 + Math.min(1, g.limit / 160) * 260) + ' 80 80)',
+    )
+    e('limit').setAttribute('aria-label', '限速 ' + g.limit + ' 公里每小时')
     e('limit').textContent = String(g.limit)
     e('limit').className = t.speed > g.limit + 1 ? 'over' : ''
     e('station').textContent = g.target.code + '　' + g.target.name
@@ -274,14 +317,14 @@ export class CabHUD {
           : '点击或 R 倒车对标'
         : g.correcting
           ? '倒车对标 · 自动制动'
-          : r < -5
+          : r < -stopTolerance
             ? t.speed > 0
               ? '越标 · 请停车'
               : '点击或 R 倒车对标'
             : g.phase === 'done'
               ? '全程完成 · ' + g.score + ' 分 · ' + g.message
               : g.phase === 'dwell'
-                ? Math.ceil(g.dwell) + ' s 后关门 · ' + g.message
+                ? Math.ceil(g.dwell) + (g.target.signalOnly ? ' s 后会车放行 · ' : ' s 后关门 · ') + g.message
                 : t.speed > g.limit + 1
                   ? '超速 · 请制动'
                   : ''

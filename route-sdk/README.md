@@ -22,3 +22,11 @@
 - railway/Alignment.ts 支持接续已有轨道、平面高斯平滑、抛物线竖曲线及测线里程到三维弧长换算。轨道模块可导出 stations、tunnels 供 pack.mjs 更新清单。
 - railway/Corridor.ts 按 200 m 分块生成四股道、股道分合、高架、挡墙、箱形隧道、站台、接触网和地形，释放视距外实例。接收线路端的区间、站台、材质和高程配置。
 - route/elevation.py 从 GSI 标高瓦片按线路抽取横断面。route/profile.mjs 比较地图标高与模拟基准线。route/publish.py 按当前采集任务导出扩展建筑，要求已经打包延长后的轨道，目标使用现有局部 ENU 的轴对齐 3D Tiles 和非压缩 GLB。示例见 [小田急数据与精度说明](../Routes/odakyu/README.md)。
+
+## 使用 WorkBuddy 分批分析前面展望
+
+[视觉任务指令](route/WORKBUDDY.md) 可直接交给有视觉与本地文件访问能力的 WorkBuddy 会话。脚本本身不联网。由客户端处理的图像可能送往其云端。线路目录配置参考 [江之电](../Routes/enoden/pov.json)，独立于本地 Qwen 流程。
+
+在仓库根目录运行 `route-sdk/.venv/bin/python route-sdk/route/pov_agent.py Routes/enoden next`。动作有 next、submit、status、export。每次提交原子保存一批，重复 next 继续未完成批次。普通采样默认 5 秒，复杂场景附近补采，短于采样间隔且未在基础帧出现的事件可能遗漏。以固定帧率视频为准。start 与 end 是含端点的整数秒，null 取最后完整秒。修改视频、方向或采样配置会分开保存任务。anchors 可后补为多个 [视频秒,线路米] 对，按时间递增。补好后 export 即可重新插值，无需重新标注。未覆盖区间保留空值。结果仅为视觉观测，后续还需匹配地理数据和生成场景。
+
+[WorkBuddy 省额度指令](route/WORKBUDDY_FAST.md) 支持 compact 简写和跨帧引用。pov.json 的 grid 可取 2、3、4，每批分别为 4、9、16 帧，默认 2。改 grid 后重新 next，不改变任务编号和已提交记录。~ 只表示相邻缩略图近似，须肉眼核对信号和局部变化。简写复制的记录带 copied_from，不能当作独立观察。原有 rows 格式继续可用。

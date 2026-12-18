@@ -1,0 +1,14 @@
+{
+  "id": "enoden",
+  "scene": "../../route-sdk/railway/LocalLine.ts",
+  "operator": "江ノ島電鉄",
+  "line": "江ノ島電鉄線",
+  "first": "藤沢",
+  "last": "鎌倉",
+  "terminal": "鎌倉",
+  "origin": {"lat":35.33772,"lon":139.48743,"alt":10},
+  "startPoint": [139.48743,35.33772],
+  "verticalOffset": 0,
+  "expectedStations": 15,
+  "video": "enodenpov.mp4"
+}

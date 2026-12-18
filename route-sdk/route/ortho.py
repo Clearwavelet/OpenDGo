@@ -1,20 +1,22 @@
 """Download only GSI orthophotos intersecting the surface corridor."""
 
+from functools import lru_cache
+
+import cv2
 from index import (
+    ThreadPoolExecutor,
     cache,
-    out,
-    read,
-    save,
-    get,
-    rot,
     center,
     ecef,
+    get,
     np,
-    ThreadPoolExecutor,
+    out,
     project,
+    read,
+    rot,
+    save,
 )
 from pyproj.enums import TransformDirection
-import cv2
 
 folder = cache / "ortho"
 folder.mkdir(exist_ok=True)
@@ -44,7 +46,7 @@ def fetch(k):
             p.unlink(missing_ok=True)
             raise ValueError("invalid photo")
         return True
-    except Exception as e:
+    except (OSError, ValueError, cv2.error) as e:
         print(k, str(e), flush=True)
         return False
 
@@ -79,7 +81,7 @@ def vector_tiles():
                 f"https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/16/{x}/{y}.pbf",
                 cache / "raw" / f"{x}-{y}.pbf",
             )
-        except Exception as e:
+        except (OSError, ValueError, cv2.error) as e:
             print(k, str(e), flush=True)
 
     ids = sorted({(x // 2, y // 2) for x, y in keys()})
@@ -102,3 +104,50 @@ if __name__ == "__main__":
     print("Done", len(jobs), len(failed))
 
     vector_tiles()
+
+
+@lru_cache(6)
+def vectors(x, y):
+    import mapbox_vector_tile as mvt
+
+    file = cache / "raw" / f"{x}-{y}.pbf"
+    if not file.is_file():
+        raise FileNotFoundError(file)
+    return mvt.decode(file.read_bytes(), default_options={"y_coord_down": True})
+
+
+def masks(x, y, *, centerlines=False):
+    layers = vectors(x // 2, y // 2)
+    masks = []
+    for key in ["building", "road", "waterarea", "railway"]:
+        layer = layers.get(key, {})
+        mask = np.zeros((256, 256), np.uint8)
+
+        def project_uv(r, layer=layer):
+            return np.rint(
+                np.asarray(r) * (512 / layer["extent"]) - [256 * (x % 2), 256 * (y % 2)]
+            ).astype(np.int32)
+
+        for f in layer.get("features", []):
+            g = f["geometry"]
+            if (
+                centerlines
+                and g["type"].endswith("LineString")
+                and (
+                    key == "building"
+                    or (key == "road" and f["properties"].get("ftCode") != 2701)
+                )
+            ):
+                continue
+            kind = g["type"]
+            for part in (
+                g["coordinates"] if kind.startswith("Multi") else [g["coordinates"]]
+            ):
+                if kind.endswith("Polygon"):
+                    cv2.fillPoly(mask, [project_uv(r) for r in part], 255)
+                if kind.endswith("LineString"):
+                    cv2.polylines(
+                        mask, [project_uv(part)], False, 255, 2 if key == "road" else 7
+                    )
+        masks.append(mask)
+    return masks

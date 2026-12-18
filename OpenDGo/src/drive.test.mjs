@@ -106,3 +106,102 @@ for (let i = 0; i < 12; i++) {
 assert.throws(() => restored.restore({ ...mid.snapshot(), next: 999 }))
 assert.deepEqual(restored.snapshot(), mid.snapshot())
 console.log('Mid-route start and cookie round trip OK')
+
+// Full trip on the single-track package, including a non-passenger crossing stop.
+const coast = JSON.parse(readFileSync('Routes/enoden/package/route.json'))
+const line = new CatmullRomCurve3(
+  JSON.parse(readFileSync('Routes/enoden/package/alignment.json')).map((v) => new Vector3(...v)),
+)
+line.arcLengthDivisions = 16000
+const run = new Service(coast.stations, coast.limits)
+const slopes = Array.from(
+  { length: Math.ceil(line.getLength()) + 1 },
+  (_, i) => line.getTangentAt(Math.min(i / line.getLength(), 1)).y,
+)
+const visited = new Set([0])
+assert.equal(run.stops.filter((s) => !s.signalOnly).length, 15)
+assert.equal(run.stops.filter((s) => s.signalOnly).length, 1)
+for (let i = 0; i < 90000 && run.phase !== 'done'; i++) {
+  const t = run.train
+  const goal = Math.min(run.limit / 3.6, Math.sqrt(Math.max(0, run.remaining) * 1.04))
+  if (run.remaining < 1.2) run.set(-8)
+  else if (t.v > goal + 0.15) run.set(-6)
+  else if (t.v < goal - 0.25) run.set(t.v < goal - 2 ? 4 : 1)
+  else run.set(0)
+  run.advance(0.05, (m) => slopes[Math.round(m)])
+  if (run.phase === 'dwell' || run.phase === 'done') {
+    assert(Math.abs(run.remaining) <= 5)
+    visited.add(run.next)
+  }
+  assert.notEqual(run.phase, 'emergency', run.target.name)
+}
+console.log(
+  'Enoden',
+  run.phase,
+  run.target.name,
+  visited.size,
+  'stops',
+  Math.round(run.time),
+  'seconds, peak grade',
+  1000 * Math.max(...slopes.map(Math.abs)),
+)
+assert.equal(run.phase, 'done')
+assert.equal(visited.size, 16)
+for (const [i, s] of coast.stations.slice(0, -1).entries()) {
+  if (s.signalOnly) continue
+  run.startAt(i)
+  assert.equal(run.time, s.due + s.dwell)
+  assert.equal(run.train.distance, s.m)
+}
+const plan = JSON.parse(readFileSync('Routes/enoden/package/corridor.json'))
+assert.equal(plan.branches.filter((x) => x[3] === 'loop').length, 5)
+assert.equal(Object.keys(plan.platforms).length, 15)
+for (const s of coast.stations.filter((s) => !s.signalOnly)) assert(plan.platforms[s.code])
+assert(Math.max(...slopes.map(Math.abs)) < 0.035)
+const times = JSON.parse(readFileSync('Routes/enoden/package/pov.json'))
+assert(times.every((m, i) => !i || m >= times[i - 1]))
+assert.equal(times.at(-1), run.stops.at(-1).m)
+// The coastal passing siding must clear the highway on the left.
+const loop = coast.stations.find((s) => s.signalOnly)
+assert(plan.branches.some(([a, b, x, type]) => a < loop.m && loop.m < b && x > 0 && type === 'loop'))
+assert(plan.crossings.some((m) => Math.abs(m - times[(1015 - coast.pov.start) * coast.pov.fps]) < 8))
+for (const key of Object.keys(plan.streetDetails.frontages)) assert(plan.homes[Number(key)])
+for (const [m] of plan.streetDetails.cars) assert(plan.spans.street_running.some(([a, b]) => a < m && m < b))
+
+// Tour mode must drive the real train through every dwell, including passing loops.
+for (const [data, profile] of [
+  [route, grades],
+  [coast, slopes],
+]) {
+  const tour = new Service(data.stations, data.limits)
+  tour.tour = 'left'
+  tour.startAt(0)
+  let worst = 0,
+    overspeed = 0
+  const stops = new Set()
+  for (let tick = 0; tick < 100000 && tour.phase !== 'done'; tick++) {
+    tour.advance(0.05, (m) => profile[Math.round(m)] ?? 0)
+    if (tour.phase === 'dwell' || tour.phase === 'done') {
+      stops.add(tour.next)
+      worst = Math.max(worst, Math.abs(tour.remaining))
+    } else overspeed = Math.max(overspeed, tour.train.speed - tour.limit)
+    assert.notEqual(tour.phase, 'emergency')
+  }
+  console.log(
+    data.id,
+    tour.phase,
+    tour.target.name,
+    stops.size,
+    'tour stops, max error',
+    worst,
+    'peak excess',
+    overspeed,
+  )
+  assert.equal(tour.phase, 'done')
+  assert.equal(stops.size, data.stations.length - 1)
+  assert(worst <= 5)
+  assert(overspeed <= 1)
+  const resume = new Service(data.stations, data.limits)
+  resume.restore(tour.snapshot())
+  assert.equal(resume.tour, 'left')
+}

@@ -2,7 +2,7 @@ import { cabCamera } from './world/CabCamera'
 import { TilesManager } from './world/TilesManager'
 import * as T from 'three'
 import { loadRoute } from './Route'
-import { Service } from './PhysicsEngine'
+import { Service, stopTolerance, type TourView } from './PhysicsEngine'
 import { CabHUD } from './CabHUD'
 import { stopSignal, loadVehicle } from './Vehicle'
 
@@ -36,7 +36,8 @@ async function start() {
   scene.add(sun, sky, fill)
   const { routes, manifest, frame, length, environment, metres, asset, tiles } = await loadRoute(scene)
   const { pov, lighting, stations, speed, cameraHeight } = manifest
-  const vehicle = await loadVehicle(scene, frame, length)
+  const vehicleId = new URLSearchParams(location.search).get('vehicle') ?? manifest.vehicle ?? '5000'
+  const vehicle = await loadVehicle(scene, frame, length, vehicleId)
   const game = new Service(stations, manifest.limits ?? [[0, speed]])
   const signal = stopSignal(scene)
   const icon = document.createElement('canvas')
@@ -66,12 +67,32 @@ async function start() {
     }),
   )
   scene.add(marker)
+  const guides = [-stopTolerance, 0, stopTolerance].map((delta) => {
+    const bar = new T.Mesh(
+      new T.BoxGeometry(2.86, delta === 0 ? 0.065 : 0.045, delta === 0 ? 0.26 : 0.16),
+      new T.MeshBasicMaterial({
+        color: delta === 0 ? 0x007aff : 0x79d9ff,
+        transparent: true,
+        opacity: delta === 0 ? 0.99 : 0.73,
+        depthTest: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    )
+    scene.add(bar)
+    return { bar, delta }
+  })
+  let guideTarget = -1
   let exterior = false
   const sunDirection = new T.Vector3(...(lighting?.sun ?? [-0.73, 1.14, -0.52])).normalize()
-  const survey = !!pov && new URLSearchParams(location.search).has('survey')
+  const survey = new URLSearchParams(location.search).has('survey')
   const renderCab = cabCamera(renderer, camera, frame, lighting?.portal)
   const maps = tiles ? new TilesManager(tiles, frame, length, scene, camera, renderer) : undefined
   const el = (id: string) => document.getElementById(id)!
+  const info = el('info') as HTMLDetailsElement
+  document.addEventListener('pointerdown', (e) => {
+    if (!info.contains(e.target as Node)) info.open = false
+  })
   const select = el('routes') as HTMLSelectElement
   for (const route of routes) select.add(new Option(route.title ?? route.id, route.id))
   select.hidden = routes.length < 2
@@ -79,6 +100,7 @@ async function start() {
   select.onchange = () => {
     const url = new URL(location.href)
     url.searchParams.set('route', select.value)
+    url.searchParams.delete('vehicle')
     location.assign(url)
   }
   document.title = 'OpenDGo · ' + manifest.title
@@ -121,7 +143,7 @@ async function start() {
   const review = el('compare')
   let index = 0
   const first = metres.findIndex((x) => x <= (pov?.limit ?? 0))
-  const stop = metres.indexOf(0)
+  const stop = pov?.forward ? metres.length - 1 : metres.indexOf(0)
   function showFrame(i: number) {
     if (!pov) return
     paused = true
@@ -131,14 +153,14 @@ async function start() {
     const time = pov.start + index / pov.fps
     video.currentTime = time + pov.offset + 0.33 / pov.fps
     el('stamp').textContent =
-      '上行 · ' +
+      (pov.forward ? '对照 · ' : '上行 · ') +
       new Date(time * 1000).toISOString().slice(11, 19) +
       ' · ' +
       String(index % pov.fps).padStart(2, '0') +
       'f'
   }
   function atDistance() {
-    const i = metres.findIndex((x) => x <= d)
+    const i = metres.findIndex((x) => (pov?.forward ? x >= d : x <= d))
     showFrame(i < 0 ? stop : i)
   }
   function closeReview() {
@@ -168,7 +190,7 @@ async function start() {
       seek.max = String(pov.limit)
       review.hidden = false
       title(pov.from, pov.to)
-      el('pov').textContent = '返回下行'
+      el('pov').textContent = '返回驾驶'
       if (d === 0) showFrame(first)
       else atDistance()
     }
@@ -205,27 +227,33 @@ async function start() {
     d = game.train.distance
     paused = false
   }
+  function chooseView(seat: TourView) {
+    exterior = false
+    if (seat === 'manual' && game.tour !== 'manual' && game.train.notch > 0) game.set(0)
+    game.tour = seat
+  }
   const hud = new CabHUD(
     game,
-    new URLSearchParams(location.search).get('vehicle') ?? '5000',
+    vehicleId,
     () => {
       exterior = !exterior
     },
     toggle,
     () => el('restart').click(),
+    chooseView,
   )
-  hud.bindProgress(
-    game,
-    manifest.id + '_' + (new URLSearchParams(location.search).get('vehicle') ?? '5000'),
-    (pause) => {
-      paused = pause
-      exterior = false
-      d = game.train.distance
-      title()
-    },
-  )
+  hud.bindProgress(game, manifest.id + '_' + vehicleId, (pause) => {
+    paused = pause
+    exterior = false
+    d = game.train.distance
+    title()
+  })
   window.onkeydown = (e) => {
     if (survey) return
+    if (e.code === 'Escape' && info.open) {
+      info.open = false
+      return
+    }
     if (e.code === 'KeyP' && pov && !e.repeat) {
       el('pov').click()
       return
@@ -242,14 +270,20 @@ async function start() {
     const delta = ({ KeyW: 1, ArrowUp: 1, KeyS: -1, ArrowDown: -1 } as Record<string, number>)[e.code]
     if (delta) {
       e.preventDefault()
-      if (!paused) game.handle(e.code)
+      if (!paused) {
+        if (game.tour !== 'manual') chooseView('manual')
+        game.handle(e.code)
+      }
       return
     }
     if (e.code === 'Space') e.preventDefault()
     if (e.repeat) return
     if (e.code === 'Space') hud.horn()
     if (e.code === 'KeyR' && !paused) game.correct()
-    if (e.code === 'KeyE') game.set(-9)
+    if (e.code === 'KeyE') {
+      chooseView('manual')
+      game.set(-9)
+    }
     if (e.code === 'KeyV') exterior = !exterior
     if (e.code === 'Escape') toggle()
     if (e.code === 'Enter' && game.phase === 'emergency') {
@@ -260,7 +294,8 @@ async function start() {
   renderer.setAnimationLoop((now) => {
     const dt = Math.max(0, Math.min(0.08, (now - last) / 1000))
     last = now
-    const reverse = !review.hidden || survey
+    const inspecting = !review.hidden || survey
+    const reverse = inspecting && !!pov && !pov.forward
     if (pov && !review.hidden && !paused) {
       index = T.MathUtils.clamp(
         Math.floor((video.currentTime - pov.start - pov.offset) * pov.fps),
@@ -269,22 +304,22 @@ async function start() {
       )
       d = metres[index]
       el('stamp').textContent =
-        '上行 · ' +
+        (pov.forward ? '对照 · ' : '上行 · ') +
         new Date((pov.start + index / pov.fps) * 1000).toISOString().slice(11, 19) +
         ' · ' +
         String(index % pov.fps).padStart(2, '0') +
         'f'
       if (index === stop) showFrame(stop)
     }
-    hud.root.hidden = reverse
-    document.body.classList.toggle('driving', !reverse)
-    if (!reverse) {
+    hud.root.hidden = inspecting
+    document.body.classList.toggle('driving', !inspecting)
+    if (!inspecting) {
       if (!paused) game.advance(dt, (m) => frame(m).forward.y)
       d = Math.min(length, game.train.distance)
       game.train.grade = 1000 * Math.tan(Math.asin(frame(d).forward.y))
       hud.update(game, paused, exterior)
     }
-    signal(frame(Math.min(length, game.target.m + 4)), game.signal, !reverse && game.remaining < 700)
+    signal(frame(Math.min(length, game.target.m + 4)), game.signal, !inspecting && game.remaining < 700)
     const daylight = lighting ? T.MathUtils.smoothstep(d, ...lighting.daylight) : 1
     sun.intensity = 0.35 + 2.48 * daylight
     const hall = lighting ? 1 - T.MathUtils.smoothstep(d, ...lighting.hall) : 0
@@ -307,7 +342,8 @@ async function start() {
       scene.fog.color.set(0xd2e1ed).lerp(new T.Color(0x11131a), cover)
       scene.fog.density = 0.00265 + cover * 0.004
     }
-    const fov = reverse ? (pov?.verticalFov ?? 53) : 53
+    const side = !inspecting && !exterior ? (game.tour === 'left' ? -1 : game.tour === 'right' ? 1 : 0) : 0
+    const fov = side ? 62 : inspecting ? (pov?.verticalFov ?? 53) : 53
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -348,14 +384,51 @@ async function start() {
       const shake = Math.min(1, game.train.speed / 80) * 0.003
       camera.position.y += shake * (Math.sin((2 * Math.PI * d) / 1.25) + 0.45 * Math.sin(d * 11))
     }
-    vehicle(d, !reverse && exterior, camera)
+    if (side) {
+      const p = frame(Math.max(0, d - 4.5))
+      const seat = p.at(side * 1.06, 2.19)
+      if (d < 4.5) seat.addScaledVector(p.forward, d - 4.5)
+      camera.position.copy(seat)
+      camera.lookAt(
+        seat
+          .clone()
+          .addScaledVector(p.right, side * 10)
+          .addScaledVector(p.forward, 3.1)
+          .addScaledVector(T.Object3D.DEFAULT_UP, -0.85),
+      )
+    }
+    vehicle(d, !inspecting && exterior, camera)
     camera.updateMatrixWorld()
-    marker.visible = !reverse && !exterior && game.remaining <= 300 && game.remaining > 0
+    const guideVisible =
+      !inspecting && game.tour === 'manual' && game.remaining <= 300 && game.remaining >= -30
+    marker.visible = guideVisible && !exterior && game.remaining > 0
+    for (const { bar, delta } of guides) {
+      bar.visible = guideVisible
+      if (guideTarget === game.target.m) continue
+      const at = game.target.m + delta,
+        s = T.MathUtils.clamp(at, 0, length),
+        pose = frame(s)
+      bar.position.copy(pose.at(0, 0.085)).addScaledVector(pose.forward, at - s)
+      bar.lookAt(bar.position.clone().add(pose.forward))
+    }
+    guideTarget = game.target.m
     if (marker.visible) {
       marker.position.copy(frame(game.target.m).at(0, 2.45))
       marker.scale.setScalar(Math.min(2.8, 0.54 + game.remaining * 0.038))
     }
-    environment(d)
+    let operation
+    if (!inspecting) {
+      operation = { target: game.target.m, dwell: game.phase === 'dwell' ? game.dwell : 0 }
+    } else if (pov?.forward) {
+      // The same stopping distance may cover many seconds of a passing movement.
+      const t = survey ? Number(seek.dataset.povTime) : pov.start + index / pov.fps
+      const stop = stations.find((s) => s.signalOnly && Math.abs(s.m - d) < 1)
+      if (stop && stop.dwell && stop.due != null) {
+        const dwell = stop.due + stop.dwell + (pov.departure ?? pov.start) - t
+        if (dwell > 0 && dwell <= stop.dwell) operation = { target: stop.m, dwell }
+      }
+    }
+    environment(d, operation)
     if (maps) {
       maps.tiles.group.visible = cover < 0.98
       if (maps.tiles.group.visible) maps.update()
@@ -368,10 +441,10 @@ async function start() {
       ' km'
     el('speed').textContent = paused
       ? '0'
-      : reverse
+      : inspecting && pov
         ? String(
             Math.round(
-              ((metres[Math.max(0, index - 6)] - metres[Math.min(stop, index + 6)]) *
+              (Math.abs(metres[Math.max(0, index - 6)] - metres[Math.min(stop, index + 6)]) *
                 (pov?.fps ?? 0) *
                 3.6) /
                 12,

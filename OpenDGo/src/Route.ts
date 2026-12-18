@@ -1,10 +1,20 @@
+import { localCar } from '../../vehicles/enoden'
 import { basicTrack } from './BasicTrack'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-type Station = { code: string; name: string; m: number }
+type Station = {
+  code: string
+  name: string
+  m: number
+  due?: number
+  dwell?: number
+  signalOnly?: boolean
+}
 type Pov = {
+  departure?: number
+  forward?: boolean
   file: string
   metres: string
   duration: number
@@ -34,6 +44,8 @@ type Manifest = {
   sources?: string
   credit?: string
   models?: string[]
+  vehicle?: string
+  scenery?: string
   gauge?: number
   pov?: Pov
   lighting?: {
@@ -78,12 +90,7 @@ export async function loadRoute(scene: T.Scene) {
   }
   const manifest = await json<Manifest>(asset('route.json'))
   const { stations, speed, cameraHeight, pov } = manifest
-  if (
-    manifest.version !== 1 ||
-    manifest.id !== id ||
-    stations.length < 2 ||
-    !(speed > 0 && cameraHeight > 0)
-  )
+  if (manifest.version !== 1 || manifest.id !== id || stations.length < 2 || !(speed > 0 && cameraHeight > 0))
     throw Error('线路包版本或参数无效')
   const coords = await json<number[][]>(asset(manifest.alignment))
   if (coords.length < 2 || coords.some((p) => p.length !== 3 || !p.every(Number.isFinite)))
@@ -99,11 +106,31 @@ export async function loadRoute(scene: T.Scene) {
   )
     throw Error('车站里程超出轨迹或顺序错误')
   const frame = makeFrame(curve, length)
-  let environment: ((m: number) => void) & { reviewOffset?: (m: number) => number[] } = () => {}
+  let environment: ((m: number, operation?: { target: number; dwell: number }) => void) & {
+    reviewOffset?: (m: number) => number[]
+  } = () => {}
   // Only locally installed, explicitly trusted packages can run a procedural scenery module.
   if (entry.scene) {
     const plugin = await import(/* @vite-ignore */ asset('scene.js'))
-    environment = plugin.mount(T, { mergeGeometries }, base, scene)
+    environment = plugin.mount(T, { mergeGeometries }, base, scene, {
+      frame,
+      length,
+      manifest,
+      fleet: Promise.all(
+        ['sedan', 'minivan', 'wagon', 'van', 'blue'].map(async (name) => {
+          try {
+            return (
+              await new GLTFLoader().loadAsync(new URL('./traffic/' + name + '.glb', location.href).href)
+            ).scene
+          } catch (error) {
+            console.warn('Vehicle unavailable', name, error)
+            return null
+          }
+        }),
+      ),
+      car: manifest.vehicle === 'enoden' ? localCar : undefined,
+      data: manifest.scenery ? await json(asset(manifest.scenery)) : undefined,
+    })
   }
   if (manifest.gauge !== undefined) basicTrack(scene, frame, length, manifest.gauge)
   const loader = new GLTFLoader()

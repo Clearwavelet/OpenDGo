@@ -59,3 +59,5 @@ https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg (z17)
 https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf (z16)
 超解像モデル FSRCNN x2 (Saafke/FSRCNN_Tensorflow)。重みは配布パッケージに含みません。
 https://github.com/Saafke/FSRCNN_Tensorflow
+
+Road vehicles — Mint, CC0 1.0 · traffic/sources.txt · https://github.com/mintdotgg/free-3d-models

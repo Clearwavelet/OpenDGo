@@ -1,24 +1,27 @@
 """Bake georegistered, de-noised aerial ground and sparse planting candidates."""
 
-import sys, struct, hashlib
+import struct
+import sys
+
 from index import (
-    root,
-    models,
     cache,
+    json,
+    local,
+    models,
+    np,
     out,
-    read,
-    save,
     package,
     project,
-    local,
-    np,
-    json,
+    read,
+    root,
+    save,
 )
 
 sys.path.insert(0, str(models / "sr-python"))
-from ortho import keys, path, zoom, cv2
-from scipy.spatial import cKDTree
 from functools import lru_cache
+
+from ortho import cv2, keys, masks, path, zoom
+from scipy.spatial import cKDTree
 
 track = np.array(read(root / "work/buildings/route.json"))
 rail = cKDTree(track[:, [0, 2]])
@@ -247,44 +250,6 @@ def plants(x, y, mask, pos):
     return planted
 
 
-@lru_cache(6)
-def vectors(x, y):
-    import mapbox_vector_tile as mvt
-
-    file = cache / "raw" / f"{x}-{y}.pbf"
-    if not file.is_file():
-        raise FileNotFoundError(file)
-    return mvt.decode(file.read_bytes(), default_options={"y_coord_down": True})
-
-
-def masks(x, y):
-    layers = vectors(x // 2, y // 2)
-    masks = []
-    for key in ["building", "road", "waterarea", "railway"]:
-        layer = layers.get(key, {})
-        mask = np.zeros((256, 256), np.uint8)
-
-        def project_uv(r):
-            return np.rint(
-                np.asarray(r) * (512 / layer["extent"]) - [256 * (x % 2), 256 * (y % 2)]
-            ).astype(np.int32)
-
-        for f in layer.get("features", []):
-            g = f["geometry"]
-            kind = g["type"]
-            for part in (
-                g["coordinates"] if kind.startswith("Multi") else [g["coordinates"]]
-            ):
-                if kind.endswith("Polygon"):
-                    cv2.fillPoly(mask, [project_uv(r) for r in part], 255)
-                if kind.endswith("LineString"):
-                    cv2.polylines(
-                        mask, [project_uv(part)], False, 255, 2 if key == "road" else 7
-                    )
-        masks.append(mask)
-    return masks
-
-
 def bake(x, y, sr):
     src = cv2.imread(str(path(x, y)))
     roof, roads, water, rails = masks(x, y)
@@ -321,16 +286,11 @@ def bake(x, y, sr):
 
 
 def main():
-    model = models / "FSRCNN_x2.pb"
-    if (
-        hashlib.sha256(model.read_bytes()).hexdigest()
-        != "366b33f0084c7b3f2bf6724f0a2c77bca94fcec9d7b6d72389d330073b380d5c"
-    ):
-        raise ValueError("Unexpected FSRCNN model")
-    cv2.setNumThreads(4)
-    sr = cv2.dnn_superres.DnnSuperResImpl_create()
-    sr.readModel(str(model))
-    sr.setModel("fsrcnn", 2)
+    from aerial_color import load_sr
+
+    sr = load_sr()
+    if sr is None:
+        raise RuntimeError("ground.py requires FSRCNN_x2.pb and OpenCV contrib")
     jobs = keys()
     children = []
     trees = []

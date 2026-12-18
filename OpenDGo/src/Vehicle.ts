@@ -1,14 +1,17 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { localCar } from '../../vehicles/enoden'
 import { consist } from '../../vehicles/odakyu'
 import type { Frame } from './Route'
-export async function loadVehicle(scene: T.Scene, frame: Frame, length: number) {
-  const id = new URLSearchParams(location.search).get('vehicle') ?? '5000'
+export async function loadVehicle(scene: T.Scene, frame: Frame, length: number, id: string) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw Error('车辆 ID 无效')
   const built = id === '5000' || id === '3000'
-  const cars = built
-    ? consist(id)
-    : [(await new GLTFLoader().loadAsync('./vehicles/' + id + '/model.glb')).scene]
+  const cars =
+    id === 'enoden'
+      ? [localCar(), localCar(), localCar(), localCar()]
+      : built
+        ? consist(id)
+        : [(await new GLTFLoader().loadAsync('./vehicles/' + id + '/model.glb')).scene]
   scene.add(...cars)
   const at = (m: number, x = 0, y = 0) => {
     const s = Math.max(0, Math.min(m, length)),
@@ -17,7 +20,7 @@ export async function loadVehicle(scene: T.Scene, frame: Frame, length: number) 
   }
   return (d: number, exterior: boolean, camera: T.Camera) => {
     cars.forEach((car, i) => {
-      const m = d - (built ? 10 + i * 20 : 0)
+      const m = d - (id === 'enoden' ? 6.3 + i * 12.6 : built ? 10 + i * 20 : 0)
       car.visible = exterior && (i === 0 || m >= 0)
       if (!car.visible) return
       car.position.copy(at(m))
@@ -33,8 +36,8 @@ export async function loadVehicle(scene: T.Scene, frame: Frame, length: number) 
 export function stopSignal(scene: T.Scene) {
   const group = new T.Group()
   const steel = new T.MeshStandardMaterial({ color: 0x242b34 })
-  const pole = new T.Mesh(new T.CylinderGeometry(0.07, 0.1, 4.5), steel)
-  pole.position.y = 2.25
+  const pole = new T.Mesh(new T.CylinderGeometry(0.07, 0.1, 6.3), steel)
+  pole.position.y = 1.35
   group.add(pole)
   const body = new T.Mesh(new T.CapsuleGeometry(0.29, 1.1), steel)
   body.position.y = 4.4

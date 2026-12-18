@@ -128,3 +128,115 @@ npm run route:review
 ```
 
 复查时先看轨道消失点、站台起止、左右股道和坡度，再看屋顶、墙体及窗格。若同一帧两侧地物都提前出现，先检查锚点和镜头。只有单体有偏差时再改该建筑参数。没有可靠证据的物体留空。脚本不会自动识别所有建筑或独立完成视觉验收。
+
+## POV 时间标定和建筑定位
+
+使用完成的 pov-agent 批次、N02、GSI DEM 与 PLATEAU。以下命令从仓库根目录执行，依赖 ffmpeg 和 SDK Python 环境。采集阶段可用 expand-route.sh start 放到后台，status 检查完成再运行匹配。重跑复用已下载的瓦片和视频灰度缓存。
+
+```bash
+export OPENDGO_PROJECT="$PWD/Routes/enoden"
+route-sdk/bin/expand-route.sh --radius 120 --no-gsi --qwen 0
+route-sdk/.venv/bin/python route-sdk/route/elevation.py --center-only
+for stage in pov_motion calibrate match_pov review_matches; do
+  route-sdk/.venv/bin/python "route-sdk/route/$stage.py" || break
+done
+```
+
+线路配置在 project.json、pov.json 和 survey.json。survey.task 指定原始采集目录。stops 按视频顺序填写站名、到停秒、启动秒，视频首尾未知事件用 null。第四项可为没有站号的信号场的线路米数。站号按 N02 线路顺序生成。structures 和 excludeBuildings 为人工复核的视频秒区间。horizontalFovDeg 为估计水平视场角。原始观测和采集配置不会被覆盖。
+
+输出在 output/route/survey。stops.csv 和 alignment.json 用视频秒和 N02 投影米数，停车保持里程不变，站间按平滑光流加权插值。站点采用 N02 车站中心参考位置，暂未测定司机室到停车标偏移。ground-center.json 为地面高程，不能直接用作隧道和桥梁轨面。原始 PLATEAU 高度基准与 DEM 需分别处理，匹配使用水平轮廓和相对楼高。
+
+matches.json 保存每个 ID 的候选及原因。单视角可用前后向光流追踪补充，几何投影考虑行车方向、视角、前景遮挡、层数及用途。bindings.json 只收纳多视角暂配，score 不是概率。placements.geojson 包含候选第一名及暂配对象的包围盒中心，导入前应筛选 status。review.html 可在本地浏览器对照原图与候选立面。图片路径依赖现有输出目录。本流程不会自动把候选材质写入游戏。
+
+## 生成单线可驾驶线路
+
+江之电提供了可直接运行的包。在根目录运行 `npm run dev`，选择江ノ島電鉄線或打开 `/?route=enoden`。本地视频只在选取 POV 对照时使用。已标定线路可以按以下顺序重新生成，必须先有当前项目的地图缓存、标定与匹配结果。
+
+```sh
+export OPENDGO_PROJECT=Routes/enoden
+route-sdk/.venv/bin/python route-sdk/route/build_local.py
+npm run route:pack -- Routes/enoden
+npm run route:install -- Routes/enoden
+npm test
+```
+
+在 layout.json 中填写线路参数。platforms 每项依次为相对司机的站台侧别（左 -1、右 1）、长度、宽度及类型。branches 每项依次为参考站号或信号场名、相对停目起止米数、带符号的股道间距及连接方式。loop 两端接轨，siding 末端设车挡，start 从起点引入。elevationControls、spans 和 limitsByMapM 使用原始 N02 里程，生成时统一转为发车方向的三维弧长。已知长度的结构可在 survey.json 以 lengthM 约束光流里程，entry 则给出视频中实际进入结构的时刻。修改标定后要重跑 calibrate、match_pov、review_matches，再重新制包。
+
+运行端使用 SDK 的 railway/LocalLine.ts 生成线路切片。建筑物使用净空裁切后的水平轮廓与相对楼高。保留的多视角暂配只用于推断立面颜色等线索，其余外观采用程序化生成。信号场按运营停车处理，不列入发车站菜单。对向列车为场景演示，未实现联锁调度。站台宽度、道岔边界、高架高度和限速为模拟参数。
+
+如要生成双列对照，先启动开发服务器，然后将 REVIEW_URL 换成它的地址。图集会生成到项目 output/route/compare/sim/，不会加入发布包。
+
+```sh
+export OPENDGO_PROJECT=Routes/enoden
+REVIEW_URL=http://127.0.0.1:5199 node route-sdk/route/capture.mjs
+route-sdk/.venv/bin/python route-sdk/route/compare.py
+```
+
+### 连续帧复核与局部街景
+
+在 survey.json 设置 `jointTracking: true` 后，match_pov.py 会从原始观测重新计算基础排名，对尚未暂配的候选做第二轮跟踪。每条原始观测前后最多跟踪 3 秒，新增视点需与已选相机位置至少相隔 2 米。跨距至少 5 米并通过前三名、投影分差和多视点投票检查后才可暂配。一般要求均分 0.64，至少四视点、首选不变、胜率不低于 80% 且分差至少 0.15 时采用多视点门槛 0.56。matches.json 中 joint 记录此次判定，缺少 score 表示有效视点或基线不足等情况。旧暂配优先占用同帧中的建筑。修改后依次运行 match_pov、review_matches、build_local，再打包安装。
+
+layout.json 中 crossingsByMapM 与 crossingExclusions 配合指定道口。spans.coastWall、terrace 分别表示沿海挡土墙和高台围栏。island 是远景示意的局部 X、Z、半径和高度，单位为米。streetDetails 的位置均为 N02 米数，侧别沿驾驶方向左负右正。junctions 为斑马线位置，cars 为 [位置,侧别]，warnings 为 [位置,侧别,提示文字]，roadExits 为 [位置,分离侧别,道路延伸米数]。frontages 为 [位置,侧别,墙色,篷色,标签,样式]，样式支持 glass、wood、shutter。只选用同侧附近的临街轮廓，外观提示独立于建筑身份统计。
+
+sections 以分组名保存 POV 秒数列表。以下命令使用已安装到开发服务器的线路包，只重拍指定分组。检查原片和模拟器的对齐时，请同时核对停车期间的时间和位置。
+
+```sh
+export OPENDGO_PROJECT=Routes/enoden
+REVIEW_URL=http://localhost:5199 node route-sdk/route/capture.mjs coastal
+route-sdk/.venv/bin/python route-sdk/route/compare.py coastal
+```
+
+### 共轨街段样板与逐帧检查
+
+在 layout.json 中设置 `streetDetails.survey` 为 true 并提供 `street_running` 标定区间。首次构建会按共轨区间请求 GSI 正射影像和道路矢量，复用 work/route 缓存。处理时使用双边降噪、局部 ENU 投影、道路中心线和建筑遮罩、HSV 植被提取与树冠间距筛选。地面纹理通过本地 FSRCNN 放大 2 倍，缺模型时回退到双三次插值。输出目录中的 cover-*.png 蓝色为道路、绿色为植被、红色为建筑遮罩。运行包只需生成的 WebP 和 corridor.json。来源说明请随线路保留在 package/sources.txt。
+
+street_bake.py 按左右侧分别对齐观测和 PLATEAU 临街轮廓，按最后可见里程排序，用候选评分、框中心投影和层高偏差估计权重。动态规划允许跳过观测或轮廓，每个轮廓在序列内最多出现一次。street-sequence.json 中 margin 为禁用该对后最优总分的降幅。styleOnly 为 true 时可引入外观参数，人工 frontages 优先，身份绑定仍由 bindings.json 管理。fixtures 每项是 [N02米数,侧别,类型]，支持 post、speed、parking、meter、cones、grove 和 signal。交通灯只作街景展示。
+
+在生成、安装线路包并启动开发服务器后执行下列命令。分组取自 layout.json 的 sections。逐帧分析读取首尾时刻之间的所有视频显示时间戳，按里程表线性插值，需本机安装 FFprobe、Chrome 和 OpenCV。只对无剪辑、时间轴连续的分组运行。
+
+```sh
+export OPENDGO_PROJECT=Routes/enoden REVIEW_URL=http://localhost:5199
+route-sdk/.venv/bin/python route-sdk/route/test_street.py
+node route-sdk/route/capture.mjs koshigoe
+route-sdk/.venv/bin/python route-sdk/route/compare.py koshigoe
+node route-sdk/route/frame_audit.mjs koshigoe
+route-sdk/.venv/bin/python route-sdk/route/frame_audit.py koshigoe
+```
+
+output/route/compare/分组名/audit/differences.csv 按秒和行驶米数记录模拟器减去实景的左右绿色占比、边缘密度和下方中央路面颜色差。绿色墙面也会进入绿色统计。pts_error_ms 是解码时间差，无法反映空间标定误差。原片、审查图和中间文件均不进入游戏包。
+
+### LocalLine 正射影像与地表模板
+
+先完成线路标定及 build_local.py。使用单独的 Python 环境进行推理，避免更改 Route SDK 的 GIS 依赖。权重只在制作时使用，游戏不访问模型服务。
+
+```sh
+export OPENDGO_PROJECT=Routes/enoden
+uv venv --python 3.13 route-sdk/models/sky-env
+uv pip install --python route-sdk/models/sky-env/bin/python torch==2.11.0 torchvision==0.26.0 transformers==4.57.6 pillow numpy scipy
+route-sdk/models/sky-env/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('RyanQchiqache/mask2former-large-dlr-skyscapes', revision='5b307fd0d4644d423f6c1f6f03776a58295ed6fb', local_dir='route-sdk/models/skyscapes', allow_patterns=['*.json','model.safetensors','README.md'])"
+route-sdk/.venv/bin/python route-sdk/route/ortho.py
+PYTORCH_ENABLE_MPS_FALLBACK=1 route-sdk/models/sky-env/bin/python route-sdk/route/segment_aerial.py "$OPENDGO_PROJECT"
+route-sdk/.venv/bin/python route-sdk/route/semantic_ground.py
+npm run route:pack -- "$OPENDGO_PROJECT"
+```
+
+segment_aerial.py 可用 --device cpu，按文件名跳过已有的 work/route/semantic/*.png。更换影像或模型时先移走对应缓存。地表烘焙成功后会写入 baked 标识，后续 build_local.py 自动重烘焙。首轮只在所有影像处理完毕后执行烘焙。线上只发布 nature/land-*.webp 与 corridor.json。车辆资源和 CC0 来源位于 OpenDGo/public/traffic。
+
+SkyScapes 权重的模型卡标注 MIT，训练影像为 13 cm/像素。GSI z17 在江之电约为 1 m/像素，插值不会恢复细节。道路与水域依赖地理院矢量校正，草地及树冠以颜色和局部亮度补判。停车区结合模型与灰度筛选，车位沿轨道局部坐标排列。land 记录按里程、横距、类型存储。vehicle 是车形候选，park 为合成车辆，bay 为空车位，tree 为树冠采样点。均需对照实景复核。
+
+江之电全线与共轨段共用 aerial_color.py。先在 z17 原图按绿色分量、邻域和纹理提取冬季树冠，排除道路、楼体及股道。水系保留地图范围，青蓝色仅用于连续岸线补充或大块开阔水面。面积与邻域阈值按约 1 米像素设置，其他层级需调整。可运行 `route-sdk/.venv/bin/python route-sdk/route/test_aerial.py` 检查基本颜色及排除规则。
+
+semantic_ground.py 用上文的本地 FSRCNN 与 OpenCV contrib 放大两倍，缺失时回退到双三次插值，启动时打印实际方法。放大仅改善地表贴图采样，不能提高实测定位精度。复用已有分割结果时，改动颜色规则后运行 build_local.py 同步刷新共轨段和已启用的全线地表。
+
+#### 住宅区与轨旁补景
+
+semantic_ground.py 的 gardens 会在现有语义图、建筑轮廓和轨道里程上确定可布置的区域。verge 是靠轨绿化带，sapling 是庭院小树，shrub 和 hedge 分别是矮灌木与树篱，fence 是带栏杆的花圃，driveway 是住宅停车位与车辆。这些类型都是合成布景，不能当作测量或标注成果。按 180 米分块固定随机种子，重跑可复用语义分割缓存。更新后请用同一 OPENDGO_PROJECT 执行 test_street.py 检查道口、股道、站台、海侧、隧道等位置约束，再运行 route:pack。
+
+#### 多尺度地表与近景草丛
+
+运行上面的 semantic_ground.py 和 route:pack 即可更新。烘焙会在 corridor.json 中写入 groundDetail 版本 1。打包时同时保留 nature 下的 land-*.webp、mix-*.png 和 chips.png、sward.png、asphalt.png。无 groundDetail 的旧包继续走原来的地表路径。
+
+- detail_maps.py 固定随机种子生成三张 512 × 512 细节图。RG 保存切线空间法线偏移，B 保存颗粒明暗。三张图和每块地表的 RGB 权重图均为线性数据。权重通道依次对应草地、碎石和硬质铺面。
+- StreetMaterials.ts 使用沿线米制 UV 叠加法线、粗糙度和明暗细节。地表细节在 16–80 米淡出，道床在 14–70 米淡出。底色仍来自航拍烘焙。道床和共轨道路使用独立材质。
+- Understory.ts 按 30 米分组复用两套网格，25–49 米缩小淡出。tuft 是语义地表上的草簇采样点。轨肩、花坛和灌木丛附近的补植由 LocalLine.ts 在加载时生成，属于美术推算。仅在有 groundDetail 标识的线路启用。
+- 验证时先运行 test_aerial.py 和 test_street.py，再运行 npm test 和 npm run build。升级 Three.js 时需在浏览器检查 ShaderChunk 插入点、材质切换和车窗视角的斜视闪烁。

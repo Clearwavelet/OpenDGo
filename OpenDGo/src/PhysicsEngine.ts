@@ -1,19 +1,6 @@
-export const notches = [
-  'EB',
-  'B8',
-  'B7',
-  'B6',
-  'B5',
-  'B4',
-  'B3',
-  'B2',
-  'B1',
-  'N',
-  'P1',
-  'P2',
-  'P3',
-  'P4',
-]
+export const stopTolerance = 5
+export type TourView = 'manual' | 'cab' | 'left' | 'right'
+export const notches = ['EB', 'B8', 'B7', 'B6', 'B5', 'B4', 'B3', 'B2', 'B1', 'N', 'P1', 'P2', 'P3', 'P4']
 export class PhysicsEngine {
   distance = 0
   v = 0
@@ -62,16 +49,14 @@ export class PhysicsEngine {
     this.brake = n === -9 ? 4.5 : this.history[this.cursor]
     this.history[this.cursor] = request
     this.cursor = (this.cursor + 1) % 35
-    const power =
-      n > 0 && !this.brake ? (1.2 + 0.7 * (n - 1)) * Math.min(1, 60 / Math.max(this.speed, 1)) : 0
-    const a =
-      (power - this.brake) / 3.6 - 0.012 - 0.00018 * this.v * this.v - 9.80665 * slope * direction
+    const power = n > 0 && !this.brake ? (1.2 + 0.7 * (n - 1)) * Math.min(1, 60 / Math.max(this.speed, 1)) : 0
+    const a = (power - this.brake) / 3.6 - 0.012 - 0.00018 * this.v * this.v - 9.80665 * slope * direction
     const next = Math.min(cap, Math.max(0, this.v + a * 0.01))
     this.distance += direction * (this.v + next) * 0.005
     this.v = next
   }
 }
-type Stop = { name: string; code: string; m: number }
+type Stop = { name: string; code: string; m: number; due?: number; dwell?: number; signalOnly?: boolean }
 export class Service {
   train = new PhysicsEngine()
   stops: Stop[]
@@ -94,18 +79,20 @@ export class Service {
       const v = this.lineSpeed(stops[i - 1].m) / 3.6
       const d = stops[i].m - stops[i - 1].m
       this.plans[i] = this.signalPlan(i)
-      this.due.push(this.due[i - 1] + (i > 1 ? 8 : 0) + Math.ceil(d / v + v * 1.3 + 10))
+      this.due.push(stops[i].due ?? this.due[i - 1] + (i > 1 ? 8 : 0) + Math.ceil(d / v + v * 1.3 + 10))
     }
   }
+  tour: TourView = 'manual'
   origin = 0
   startAt(index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= this.stops.length - 1) throw Error('起点无效')
     const fresh = new Service(this.stops, this.limits)
     fresh.dual = this.dual
+    fresh.tour = this.tour
     fresh.origin = index
     fresh.next = index + 1
     fresh.train.distance = this.stops[index].m
-    fresh.time = this.due[index] + (index ? 8 : 0)
+    fresh.time = this.due[index] + (index ? (this.stops[index].dwell ?? 8) : 0)
     Object.assign(this, fresh)
   }
   snapshot() {
@@ -138,6 +125,7 @@ export class Service {
       previousScore,
       dual,
       correcting,
+      tour: this.tour,
       target: this.target.m,
       train: this.train.snapshot(),
     }
@@ -158,16 +146,18 @@ export class Service {
       dual,
       correcting,
     } = data
+    const tour = data.tour ?? 'manual'
     const train = new PhysicsEngine()
     train.restore(data.train)
     if (
+      !['manual', 'cab', 'left', 'right'].includes(tour) ||
       !Number.isInteger(origin) ||
       origin < 0 ||
       !Number.isInteger(next) ||
       next <= origin ||
       next >= this.stops.length ||
       this.stops[next].m !== data.target ||
-      train.distance < this.stops[next - 1].m - 5 ||
+      train.distance < this.stops[next - 1].m - stopTolerance ||
       train.distance > data.target + 3000 ||
       !['ready', 'run', 'dwell', 'done', 'emergency'].includes(phase) ||
       (phase === 'dwell' && next === this.stops.length - 1) ||
@@ -194,6 +184,7 @@ export class Service {
       dual,
       correcting,
       train,
+      tour,
     })
   }
   lineSpeed(m: number) {
@@ -235,12 +226,7 @@ export class Service {
     return zones
   }
   get signal() {
-    if (
-      this.phase === 'emergency' ||
-      this.phase === 'done' ||
-      this.phase === 'dwell' ||
-      this.remaining <= 0
-    )
+    if (this.phase === 'emergency' || this.phase === 'done' || this.phase === 'dwell' || this.remaining <= 0)
       return 'R'
     const zones = this.plans[this.next]
     let aspect = zones[0].aspect
@@ -249,17 +235,15 @@ export class Service {
   }
   correcting = false
   correct() {
-    if (this.train.v !== 0 || this.remaining >= -5 || !['emergency', 'run'].includes(this.phase)) return
+    if (this.train.v !== 0 || this.remaining >= -stopTolerance || !['emergency', 'run'].includes(this.phase))
+      return
     this.phase = 'run'
     this.correcting = true
     this.train.notch = 1
   }
   get limit() {
     if (this.correcting) return 5
-    return Math.min(
-      this.lineSpeed(this.train.distance),
-      { G: Infinity, Y: 55, YY: 35, R: 0 }[this.signal],
-    )
+    return Math.min(this.lineSpeed(this.train.distance), { G: Infinity, Y: 55, YY: 35, R: 0 }[this.signal])
   }
   set(n: number) {
     if (this.phase === 'emergency' || this.phase === 'done' || this.phase === 'dwell') return
@@ -276,7 +260,7 @@ export class Service {
   }
   retry() {
     this.correcting = false
-    this.time = this.due[this.next - 1] + (this.next > 1 ? 8 : 0)
+    this.time = this.due[this.next - 1] + (this.next > 1 ? (this.stops[this.next - 1].dwell ?? 8) : 0)
     this.train = new PhysicsEngine()
     this.train.distance = this.stops[this.next - 1].m
     this.waiting = false
@@ -286,10 +270,43 @@ export class Service {
     this.accumulator = 0
     this.message = '区间重试 · W 发车'
   }
+  // Follow a service braking curve through upcoming restrictions. Leave time
+  // for the pneumatic delay and use the same handle and brake queue as a player.
+  private autoDrive() {
+    const t = this.train
+    if (this.phase === 'done' || this.phase === 'dwell' || this.correcting) return
+    if (this.phase === 'emergency' || this.remaining < -stopTolerance) {
+      if (t.v === 0) this.correct()
+      else this.set(-8)
+      return
+    }
+    if (this.remaining <= 0.85) {
+      this.set(-8)
+      return
+    }
+    const approach = (metres: number, kmh: number) => {
+      const target = Math.max(0, kmh / 3.6 - 0.35)
+      return Math.sqrt(target ** 2 + 1.08 * Math.max(0, metres - t.v * 0.5))
+    }
+    let goal = Math.min(approach(this.remaining - 0.35, 0), this.limit / 3.6 - 0.35)
+    for (const [m, limit] of this.limits)
+      if (m > t.distance && m < this.target.m) goal = Math.min(goal, approach(m - t.distance, limit))
+    for (const zone of this.plans[this.next]) {
+      if (zone.m <= t.distance || zone.aspect === 'R' || zone.aspect === 'G') continue
+      goal = Math.min(goal, approach(zone.m - t.distance, zone.aspect === 'Y' ? 55 : 35))
+    }
+    const error = goal - t.v
+    if (error < -0.45) this.set(-8)
+    else if (error < -0.12) this.set(-6)
+    else if (error < 0) this.set(-4)
+    else if (error < 0.28 && t.v > 0) this.set(0)
+    else this.set(error > 2 ? 4 : error > 1 ? 3 : 1)
+  }
   advance(delta: number, slope: (m: number) => number) {
     this.accumulator += Math.min(0.05, Math.max(0, delta))
     while (this.accumulator >= 0.009999999) {
       this.accumulator -= 0.01
+      if (this.tour !== 'manual') this.autoDrive()
       if (this.phase === 'emergency') {
         this.time += 0.01
         if (this.train.v > 0) this.train.step(slope(this.train.distance))
@@ -301,7 +318,7 @@ export class Service {
           this.next++
           this.waiting = true
           this.phase = 'run'
-          this.message = '关门完成 · W 发车'
+          this.message = this.stops[this.next - 1].signalOnly ? '会车完成 · W 发车' : '关门完成 · W 发车'
           const position = this.train.distance
           this.train = new PhysicsEngine()
           this.train.distance = position
@@ -333,7 +350,7 @@ export class Service {
       }
       const excess = t.speed - this.limit
       if (excess > 1) this.penalty += 0.01 * Math.min(10, excess * 0.6)
-      if (t.v === 0 && Math.abs(this.remaining) <= 5 && t.notch < 0 && t.brake > 0) {
+      if (t.v === 0 && Math.abs(this.remaining) <= stopTolerance && t.notch < 0 && t.brake > 0) {
         this.correcting = false
         const error = Math.abs(this.remaining)
         const delay = Math.round(this.time - this.due[this.next])
@@ -344,10 +361,9 @@ export class Service {
         this.score += pts
         this.previousScore = this.score
         this.penalty = 0
-        this.message =
-          '误差 ' + error.toFixed(1) + ' m · ' + (delay > 0 ? '+' : '') + delay + ' s · +' + pts
+        this.message = '误差 ' + error.toFixed(1) + ' m · ' + (delay > 0 ? '+' : '') + delay + ' s · +' + pts
         this.phase = this.next === this.stops.length - 1 ? 'done' : 'dwell'
-        this.dwell = 8 + Math.max(0, this.due[this.next] - this.time)
+        this.dwell = (this.target.dwell ?? 8) + Math.max(0, this.due[this.next] - this.time)
       }
     }
   }

@@ -3,7 +3,8 @@ body aside,
 body footer,
 body small,
 body #compare,
-#cab .aspects,
+#info summary,
+#cab #tourBar,
 #cab .arrival,
 #cab .lever,
 #settings summary,
@@ -48,48 +49,98 @@ body button:hover,
   border-radius: 14px;
   padding: 12px;
 }
-#cab .aspects {
+#info {
+  position: fixed;
   top: 18px;
+  left: 18px;
+  z-index: 4;
+}
+#info summary {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 50%;
+}
+#info summary::-webkit-details-marker {
+  display: none;
+}
+#info summary:hover,
+#info[open] summary {
+  background: #e0f5ff;
+}
+#info header {
+  display: grid;
+  position: static;
+  margin-top: 8px;
+  gap: 10px;
+  max-width: calc(100vw - 80px);
+}
+#info select {
+  width: 100%;
+}
+.speedFace {
+  display: inline-block;
+  width: 55%;
+  position: relative;
+  container-type: inline-size;
+  vertical-align: bottom;
+}
+#cab .speedFace svg {
+  width: 100%;
+  display: block;
+}
+#cab .aspects {
+  position: absolute;
   left: 50%;
+  top: 72%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 19px;
-  padding: 8px 14px;
+  gap: 2cqw;
+  white-space: nowrap;
+  font-size: 6cqw;
+  letter-spacing: -0.15px;
 }
 #lamp,
 #lamp.YY:after {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 5cqw;
+  height: 5cqw;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 14px currentColor;
+  box-shadow:
+    0 0 0 0.9cqw #183448,
+    0 0 1.6cqw currentColor;
 }
-.G {
-  color: #27f29b;
+#lamp.G {
+  color: #00cf82;
 }
-.Y,
-.YY {
-  color: #ffce44;
+#lamp.Y,
+#lamp.YY {
+  color: #ffbe19;
 }
-.R {
-  color: #ff4b51;
+#lamp.R {
+  color: #ff343d;
 }
 #lamp.YY {
-  margin-right: 26px;
+  margin-right: 7cqw;
 }
 #lamp.YY:after {
   content: '';
-  margin-left: 26px;
+  margin-left: 7cqw;
 }
 #limit {
   background: white;
-  color: #101823;
-  padding: 4px 10px;
-  font-size: 24px;
-  border-radius: 5px;
+  color: #12263c;
+  border: 0.8cqw solid #25435d;
+  min-width: 13cqw;
+  font-size: 8cqw;
+  line-height: 1.15;
+  padding: 0.5cqw 1cqw;
+  border-radius: 2cqw;
 }
 #limit.over {
   background: #ff554a;
@@ -101,13 +152,11 @@ body button:hover,
   width: min(30vw, 430px);
   text-align: center;
 }
-.gauges svg {
-  width: 55%;
+.gauges > svg {
+  width: 44%;
   vertical-align: bottom;
 }
-.gauges svg + svg {
-  width: 44%;
-}
+
 #grade {
   margin-top: 5px;
   width: fit-content;
@@ -208,9 +257,6 @@ body.driving small {
   .gauges {
     width: 36vw;
   }
-  #cab .aspects {
-    top: 72px;
-  }
 }
 @media (max-width: 600px) {
   .arrival {
@@ -225,16 +271,10 @@ body.driving small {
   .tools {
     flex-wrap: wrap;
   }
-  #cab .aspects {
-    top: 62px;
-    white-space: nowrap;
-  }
+
   body.driving aside {
     top: 8px;
     right: 4px;
-  }
-  body.driving header {
-    display: none;
   }
 }
 
@@ -428,7 +468,7 @@ body.driving aside:not(:has(.error)) {
 }
 #settings #begin {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 4;
 }
 #saveStatus {
   grid-column: 1/-1;
@@ -450,4 +490,89 @@ body.driving aside:not(:has(.error)) {
   color: #005988;
   border-radius: 24px;
   box-shadow: 0 4px 16px #1234;
+}
+@media (max-width: 600px) {
+  #info {
+    top: 8px;
+    left: 8px;
+  }
+  .gauges {
+    width: min(48vw, 210px);
+  }
+}
+body.driving aside:has(#pov:not([hidden])) {
+  display: block;
+  right: 76px;
+  padding: 6px;
+}
+body.driving aside #status:not(.error) {
+  display: none;
+}
+
+#cab.touring :is(.arrival, .lever, .gauges, #resume) {
+  display: none;
+}
+#cab #tourBar {
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+#tourStatus {
+  font-size: 13px;
+}
+.seats {
+  display: flex;
+  gap: 4px;
+  margin-top: 7px;
+}
+#cab .seats button {
+  padding: 6px 11px;
+  font-size: 12px;
+}
+#cab .seats button[aria-pressed='true'] {
+  background: #075e93;
+  color: white;
+}
+#cab #tourMode {
+  font-weight: 700;
+  color: #006597;
+}
+@media (max-width: 420px) {
+  #cab .seats button {
+    padding: 6px 7px;
+  }
+  #tourStatus {
+    font-size: 11px;
+  }
+}
+
+#cab.windowSeat:before {
+  content: '';
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  border-radius: clamp(20px, 4vw, 48px);
+  box-shadow:
+    0 0 0 50px #253137,
+    inset 0 0 0 5px #202b30,
+    inset 0 0 0 7px #b3b7b5,
+    inset 0 -12px 0 1px #485152,
+    inset 0 0 28px #19263055;
+  background: linear-gradient(
+    112deg,
+    transparent 15%,
+    #e5f5ff0b 18%,
+    transparent 35%,
+    transparent 72%,
+    #f6fafc0c 74%,
+    transparent 84%
+  );
+}
+@media (min-width: 601px) and (max-width: 860px) {
+  body.driving aside:has(#pov:not([hidden])) {
+    top: 18px;
+  }
 }

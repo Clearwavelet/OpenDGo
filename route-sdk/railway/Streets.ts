@@ -1,3 +1,4 @@
+import { trafficBatch, type Fleet } from './Traffic'
 import * as T from 'three'
 
 type Frame = (m: number) => {
@@ -13,6 +14,7 @@ type StreetData = {
   plants: number[][]
 }
 type Spec = {
+  fleet: Fleet
   chunk: number
   ids: number[]
   url: string
@@ -27,10 +29,6 @@ const steel = 0x636766,
   concrete = 0xa19e94,
   rubber = 0x202224
 const v = (a: number[]) => new T.Vector3().fromArray(a)
-const paint = [
-  0xe9ece9, 0xd7d7d1, 0xf2f0e5, 0x404952, 0x1a2531, 0x9ca7b2, 0x727b7d, 0x536779, 0x8f3936, 0xc4cdd0,
-]
-
 // Each batch shares geometry and material across a whole section.
 export function streets(scene: T.Scene, spec: Spec) {
   const box = new T.BoxGeometry()
@@ -91,15 +89,7 @@ export function streets(scene: T.Scene, spec: Spec) {
       )
     return g
   })
-  const shapes = [
-    box,
-    cylinder,
-    cone,
-    tyre,
-    box,
-    ...foliage,
-    new T.PlaneGeometry().rotateX(-Math.PI / 2),
-  ]
+  const shapes = [box, cylinder, cone, tyre, box, ...foliage, new T.PlaneGeometry().rotateX(-Math.PI / 2)]
   function build(data: StreetData) {
     const group = new T.Group()
     const batches = shapes.map(() => [] as [T.Matrix4, number][])
@@ -165,8 +155,7 @@ export function streets(scene: T.Scene, spec: Spec) {
           }
         }
       }
-      if (w >= 6.1)
-        strip(rows, 0.5 - 0.06 / w, 0.5 + 0.06 / w, 0.032, w > 9 ? 0xd99035 : 0xe6deca, w <= 9)
+      if (w >= 6.1) strip(rows, 0.5 - 0.06 / w, 0.5 + 0.06 / w, 0.032, w > 9 ? 0xd99035 : 0xe6deca, w <= 9)
     }
     if (verts.length) {
       const g = new T.BufferGeometry()
@@ -181,120 +170,18 @@ export function streets(scene: T.Scene, spec: Spec) {
       mesh.receiveShadow = true
       group.add(mesh)
     }
-    for (const car of data.cars) {
-      const [, , , yaw, slope, model, color] = car
-      const origin = v(car),
-        body = paint[color]
-      const q = new T.Quaternion().setFromEuler(new T.Euler(-Math.atan(slope), yaw, 0, 'YXZ'))
-      const local = (x: number, y: number, z: number) =>
-        new T.Vector3(x, y, z).applyQuaternion(q).add(origin)
-      const part = (
-        c: number,
-        x: number,
-        y: number,
-        z: number,
-        w: number,
-        h: number,
-        l: number,
-        tilt = 0,
-        kind = 4,
-      ) => {
-        put(
-          kind,
-          c,
-          local(x, y, z),
-          w,
-          h,
-          l,
-          q.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), tilt)),
-        )
-      }
-      const van = model === 0,
-        sedan = model === 1
-      const width = van ? 1.48 : 1.73,
-        L = van ? 3.38 : sedan ? 4.54 : 4.02,
-        H = van ? 1.87 : sedan ? 1.46 : 1.65
-      const front = L * 0.5,
-        roofFront = van ? 0.94 : sedan ? 0.38 : 0.47,
-        back = van ? -1.51 : sedan ? -1.3 : -1.64
-      const top = H - 0.09,
-        wind = van ? 0.37 : 0.64,
-        glass = 0x263843
-      put(8, 0xffffff, local(0, 0.008, 0), width * 1.61, 1, L * 1.32, q)
-      part(0x282b2c, 0, 0.34, 0, width * 0.92, 0.2, L - 0.18, 0, 0)
-      part(body, 0, 0.645, 0, width, 0.57, L - 0.08)
-      part(
-        body,
-        0,
-        0.91,
-        (roofFront + wind + front) * 0.5,
-        width - 0.09,
-        0.11,
-        front - roofFront - wind,
-        -0.075,
-      )
-      part(
-        glass,
-        0,
-        (0.91 + top) / 2,
-        (back + roofFront) / 2,
-        width - 0.16,
-        top - 0.91,
-        roofFront - back,
-      )
-      part(body, 0, H - 0.048, (back + roofFront) / 2, width - 0.19, 0.098, roofFront - back + 0.06)
-      const rise = top - 0.91
-      for (const side of [-1, 1]) {
-        const run = side === 1 ? wind : sedan ? -0.6 : -0.12
-        const dz = side === 1 ? roofFront : back
-        const angle = -Math.atan2(run, rise)
-        part(
-          glass,
-          0,
-          0.91 + rise * 0.5,
-          dz + run / 2,
-          width - 0.16,
-          Math.hypot(run, rise),
-          0.045,
-          angle,
-        )
-        for (const s of [-1, 1])
-          part(
-            body,
-            s * (width / 2 - 0.068),
-            0.91 + rise * 0.5,
-            dz + run / 2,
-            0.058,
-            Math.hypot(run, rise),
-            0.075,
-            angle,
-          )
-        const x = side * (width / 2 - 0.055)
-        part(body, x, 1.02 + rise * 0.32, (back + roofFront) / 2, 0.055, rise + 0.04, 0.085)
-        part(rubber, x, 0.92, (back + roofFront) / 2, 0.06, 0.047, roofFront - back)
-        part(body, side * (width / 2 + 0.065), 1.04, roofFront + 0.12, 0.18, 0.116, 0.125)
-        for (const z of [-0.66, 0.35]) {
-          part(0xa4a49c, (side * width) / 2, 0.8, z, 0.04, 0.04, 0.18)
-          part(0x444744, (side * width) / 2, 0.645, z - 0.16, 0.012, 0.51, 0.014, 0, 0)
-        }
-        for (const z of [-L * 0.32, L * 0.32]) {
-          part(rubber, side * (width / 2 - 0.065), 0.299, z, 0.19, 0.592, 0.592, 0, 3)
-          part(0xa9abad, side * (width / 2 + 0.034), 0.299, z, 0.018, 0.338, 0.338, 0, 3)
-          part(steel, side * (width / 2 + 0.046), 0.299, z, 0.018, 0.143, 0.143, 0, 3)
-        }
-        part(0x343b42, side * width * 0.34, 0.776, front - 0.016, 0.415, 0.172, 0.06)
-        part(0xdee4e3, side * width * 0.34, 0.776, front + 0.01, 0.354, 0.112, 0.042)
-        part(0xe89132, side * width * 0.45, 0.776, front + 0.022, 0.058, 0.112, 0.029)
-        part(0x41454a, side * 0.28, 1.01, roofFront + wind * 0.91 + 0.035, 0.43, 0.02, 0.025)
-        part(rubber, side * 0.28, 0.446, front + 0.04, 0.23, 0.083, 0.021, 0, 0)
-        part(0x972322, side * width * 0.36, 0.753, -front + 0.025, 0.257, 0.24, 0.056)
-        part(rubber, 0, 0.41, front * side, width - 0.09, 0.112, 0.073, 0, 0)
-        part(van ? 0xe7b82e : 0xe7e6d9, 0, 0.581, front * side, 0.334, 0.166, 0.024)
-      }
-      for (let i = 0; i < 3; i++)
-        part(steel, 0, 0.68 + 0.051 * i, front + 0.002, width * 0.45, 0.013, 0.014)
-      part(rubber, 0, 0.735, front - 0.028, width * 0.48, 0.14, 0.03, 0, 0)
-    }
+    trafficBatch(
+      group,
+      spec.fleet,
+      data.cars.map((car) => {
+        const [, , , yaw, slope, model, color] = car
+        return [
+          v(car),
+          new T.Quaternion().setFromEuler(new T.Euler(-Math.atan(slope), yaw, 0, 'YXZ')),
+          model === 1 ? 1 : model === 2 ? 3 : [0, 2, 4][color % 3],
+        ]
+      }),
+    )
     function tip(p: number[], x: number, y: number) {
       return v(p).add(new T.Vector3(Math.cos(p[3]) * x, y, -Math.sin(p[3]) * x))
     }
@@ -303,16 +190,15 @@ export function streets(scene: T.Scene, spec: Spec) {
       const pole = (kind: number, col: number, x: number, y: number, w: number, h: number, d = w) =>
         put(kind, col, tip(p, x, y), w, h, d, q)
       if (p[4] === 3) {
-        pole(2, steel, 0, 2.85, 0.158, 6)
+        pole(2, steel, 0, 2.3, 0.158, 7.1)
         pole(1, steel, 0, 0.51, 0.243, 1.13)
         beam(steel, tip(p, 0, 5.6), tip(p, p[5] * 1.14, 5.97), 0.083)
         pole(0, 0xcacbc9, p[5] * 1.27, 5.97, 0.71, 0.12, 0.22)
         pole(0, 0xf3f2dd, p[5] * 1.27, 5.9, 0.55, 0.05, 0.18)
         continue
       }
-      pole(2, concrete, 0, 5.28, 0.365, 11.62)
-      for (const y of [1.12, 1.88, 5.66, 6.42, 8.9, 10.34])
-        pole(1, steel, 0, y, y < 3 ? 0.37 : 0.324, 0.081)
+      pole(2, concrete, 0, 4.78, 0.365, 12.62)
+      for (const y of [1.12, 1.88, 5.66, 6.42, 8.9, 10.34]) pole(1, steel, 0, y, y < 3 ? 0.37 : 0.324, 0.081)
       for (const y of [6.44, 10.36]) pole(0, steel, 0, y, 1.89, 0.103, 0.115)
       for (const x of [-0.77, 0, 0.77]) {
         pole(1, 0xcbd0c5, x, 10.55, 0.104, 0.27)
@@ -359,17 +245,14 @@ export function streets(scene: T.Scene, spec: Spec) {
       const h = p[3],
         base = v(p),
         bush = h < 2.6
-      if (!bush)
-        put(2, 0x625543, base.clone().addScaledVector(up, h * 0.29), h * 0.054, h * 0.7, h * 0.054)
+      if (!bush) put(2, 0x625543, base.clone().addScaledVector(up, h * 0.29), h * 0.054, h * 0.7, h * 0.054)
       for (let k = 0; k < 20; k++) {
         const a = k * 2.4 + p[0],
           r = h * (0.11 + 0.12 * Math.sin(k * 5) ** 2)
         const pos = base
           .clone()
           .add(new T.Vector3(r * Math.cos(a), h * ((bush ? 0.22 : 0.48) + k * 0.019), r * Math.sin(a)))
-        const q = new T.Quaternion().setFromEuler(
-          new T.Euler((k % 5) * 0.27, a, Math.sin(k) * 0.24, 'YXZ'),
-        )
+        const q = new T.Quaternion().setFromEuler(new T.Euler((k % 5) * 0.27, a, Math.sin(k) * 0.24, 'YXZ'))
         put(5 + (k % 3), [0x889e70, 0xa8b190, 0xe1d9b2, 0xcdd4bb][k % 4], pos, h * 0.61, h * 0.52, 1, q)
       }
     }

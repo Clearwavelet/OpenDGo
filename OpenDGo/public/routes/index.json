@@ -10,6 +10,11 @@
       "id": "sdk-check",
       "scene": false,
       "title": "SDK 测试线"
+    },
+    {
+      "id": "enoden",
+      "title": "江ノ島電鉄線",
+      "scene": true
     }
   ]
 }

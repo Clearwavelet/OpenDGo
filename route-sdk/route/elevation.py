@@ -1,7 +1,13 @@
 """Sample GSI ground along the N02 corridor, including cross-track sections."""
 
-from index import cache, out, read, save, get, rot, center, ecef, np, ThreadPoolExecutor
+import argparse
+
+from index import ThreadPoolExecutor, cache, center, ecef, get, np, out, read, rot, save
 from pyproj.enums import TransformDirection
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--center-only", action="store_true")
+center_only = parser.parse_args().center_only
 
 
 folder = cache / "dem"
@@ -10,7 +16,7 @@ xz = np.array(read(out / "short-route.json"))
 i = np.unique(np.r_[np.arange(0, len(xz), 10), len(xz) - 1])
 t = np.gradient(xz, axis=0)[i]
 right = t[:, ::-1] * [-1, 1] / np.linalg.norm(t, axis=1)[:, None]
-offsets = np.array([-80, -40, -20, 0, 20, 40, 80])
+offsets = np.array([0]) if center_only else np.array([-80, -40, -20, 0, 20, 40, 80])
 xy = (xz[i, None] + offsets[None, :, None] * right[:, None]).reshape(-1, 2)
 xyz = np.c_[xy[:, 0], np.zeros(len(xy)), xy[:, 1]] @ rot + center
 lon, lat, _ = ecef.transform(*xyz.T, direction=TransformDirection.INVERSE)
@@ -25,7 +31,7 @@ def tile(k):
             folder / f"{layer}-{x}-{y}.txt",
         )
         return np.genfromtxt(file, delimiter=",", missing_values="e")
-    except Exception as e:
+    except (OSError, ValueError) as e:
         print(k, e)
         return None
 
@@ -47,6 +53,15 @@ for layer, z in [("dem5a", 15), ("dem", 14)]:
 if not np.isfinite(h).all():
     raise RuntimeError("Missing ground samples")
 save(
-    out / "ground.json",
-    np.column_stack([i * 2, h.reshape(len(i), -1)]).round(2).tolist(),
+    out / ("ground-center.json" if center_only else "ground.json"),
+    np.column_stack(
+        [
+            np.minimum(i * 2, read(out / "short-stations.json")[-1]["m"])
+            if center_only
+            else i * 2,
+            h.reshape(len(i), -1),
+        ]
+    )
+    .round(2)
+    .tolist(),
 )

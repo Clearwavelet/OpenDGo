@@ -1,4 +1,4 @@
-"""Generate unmirrored inbound pairs at identical frame indices."""
+"""Generate unmirrored comparison pairs at corresponding timestamps."""
 
 import json, sys, html
 from pathlib import Path
@@ -11,8 +11,8 @@ from pov_scout import stamp
 
 out = root / "output/route/compare"
 route = settings(package / "route.json")
-cfg = settings(root / project["review"])
 pov = route["pov"]
+cfg = settings(root / project["review"]) if project.get("review") else {**pov, "checkpoints":settings(root/"layout.json")["checkpoints"]}
 metres = settings(package / pov["metres"])
 
 
@@ -25,13 +25,13 @@ def distance(t):
 
 def video():
     cap = cv2.VideoCapture(str(root / project["video"]))
-    if not cap.isOpened() or abs(cap.get(cv2.CAP_PROP_FPS) - pov["fps"]) > 0.001:
+    if not cap.isOpened() or cap.get(cv2.CAP_PROP_FPS) <= 0:
         raise ValueError("Check video FPS")
     return cap
 
 
 def frame(cap, t):
-    i = round(t * pov["fps"])
+    i = round((t+pov.get("offset",0)) * cap.get(cv2.CAP_PROP_FPS))
     cap.set(cv2.CAP_PROP_POS_FRAMES, i)
     ok, img = cap.read()
     if (
@@ -54,8 +54,10 @@ def render(tag):
     nav = []
     rows = []
     index = []
-    checks = set(cfg["checkpoints"])
-    if (out / "gaps/survey.json").exists():
+    layout = root / "layout.json"
+    sections = settings(layout).get("sections", {}) if layout.exists() else {}
+    checks = set(sections.get(tag, cfg["checkpoints"]))
+    if tag not in sections and (out / "gaps/survey.json").exists():
         checks.update(
             r["frame"] / pov["fps"]
             for r in settings(out / "gaps/survey.json")["samples"]
@@ -83,7 +85,7 @@ def render(tag):
             ),
             (
                 650,
-                f"OpenDGo     < {route['stations'][0]['code']}       vFOV {cfg['verticalFov']} deg",
+                f"OpenDGo     to {route['stations'][pov['to']]['code']}       vFOV {cfg['verticalFov']} deg",
             ),
         ]:
             cv2.putText(
@@ -117,12 +119,12 @@ def render(tag):
         quality=95,
     )
     title = html.escape(
-        route["stations"][-1]["name"] + " → " + route["stations"][0]["name"]
+        route["stations"][pov["from"]]["name"] + " → " + route["stations"][pov["to"]]["name"]
     )
     (dest / "index.html").write_text(
         f'<meta charset="utf-8"><title>{title} · OpenDGo</title><style>a{{color:#a7deef;display:inline-block;padding:8px}}body{{color:#eee;font:16px system-ui}}img{{margin:12px 0}}</style>'
         + '<body style="background:#111;margin:auto;max-width:1280px">'
-        + f'<h2>{title}　·　{len(rows)} 组</h2><p>左侧为上行原片，右侧为相同估算里程的司机视角。里程从起点递增，正负偏移相对最近车站。<a href="pairs.pdf">PDF</a></p>'
+        + f'<h2>{title}　·　{len(rows)} 组</h2><p>左侧为实景原片，右侧为相同估算里程的司机视角。里程从起点递增，正负偏移相对最近车站。<a href="pairs.pdf">PDF</a></p>'
         + "".join(nav)
         + "".join(pages)
     )

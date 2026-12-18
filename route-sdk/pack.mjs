@@ -60,7 +60,7 @@ if (project.scene) {
   })
   writeFileSync(
     out('scene.js'),
-    `export function mount(THREE, geometryUtils, base, scene) {\n${chunk.code}\nauthored.setAssetBase(base); return authored.mount(scene)\n}\n`,
+    `export function mount(THREE, geometryUtils, base, scene, context) {\n${chunk.code}\nauthored.setAssetBase(base); return authored.mount(scene, context)\n}\n`,
   )
 }
 if (project.review) {

@@ -16,6 +16,7 @@
   "reviewBoxes":"source/data/pov-boxes.json",
   "review":"source/data/pov-alignment.json",
   "video":"odakyupov.mp4",
+  "collection":{"id":"mukogaoka-odawara","fromKm":15.8918,"toKm":82.552,"start":990,"end":5103,"interval":10,"model":"Qwen4-35B-A3B-Uncensored-oQ3e-mtp"},
   "originalTiles":"output/OdakyuGo-Offline/site/plateau",
   "observations":"source/data/pov-observations.json",
   "streets":"source/data/streets.json",
