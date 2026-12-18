@@ -55,6 +55,218 @@ var authored = (function(exports, three) {
 			});
 		});
 	}
+	// route-sdk/railway/Windows.ts
+	const windowTypes = [
+		"pair",
+		"balcony",
+		"lattice",
+		"vertical",
+		"small",
+		"wide",
+		"store"
+	];
+	const up$1 = new three.Vector3(0, 1, 0);
+	const material$1 = new three.MeshStandardMaterial({
+		roughness: .24,
+		metalness: .17,
+		envMapIntensity: .68
+	});
+	material$1.onBeforeCompile = (shader) => {
+		const vary = `
+    varying vec2 paneUv;
+    varying vec2 extent;
+    varying vec3 viewRay;
+    varying vec4 recipe;
+  `;
+		shader.vertexShader = vary + "attribute vec4 windowData;\n" + shader.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+      mat3 basis=mat3(modelViewMatrix)*mat3(instanceMatrix);
+      extent=vec2(length(basis[0]),length(basis[1]));
+      viewRay=vec3(dot(mvPosition.xyz,normalize(basis[0])),
+                   dot(mvPosition.xyz,normalize(basis[1])),
+                  -dot(mvPosition.xyz,normalize(basis[2])));
+      paneUv=uv;
+      recipe=windowData;`);
+		shader.fragmentShader = vary + shader.fragmentShader.replace("#include <opaque_fragment>", `
+    float dist=length(viewRay);
+    float lod=1.-smoothstep(24.,68.,dist);
+    vec2 p=(paneUv-.5)*extent;
+    vec2 aa=max(fwidth(p),vec2(.0001));
+    if(lod>0.){
+      float kind=floor(recipe.x+.5), seed=recipe.y, house=recipe.z;
+      float hint=floor(recipe.w+.5);
+      bool store=kind==6.;
+      vec3 ray=viewRay/max(.025,viewRay.z);
+      // Intersect a ray through the aperture with the nearest interior wall.
+      vec3 bounds=vec3(extent*.5+vec2(.56,.52),2.4+seed*1.9);
+      vec3 origin=vec3(p,0.);
+      vec3 t=(bounds-origin*sign(ray))/max(abs(ray),vec3(.0001));
+      float hit=min(t.x,min(t.y,t.z));
+      vec3 pos=origin+ray*hit;
+      vec2 wall=vec2(t.x<hit+.001?pos.z:pos.x,pos.y);
+      float light=t.z<=hit?.62:t.x<=hit?.89:pos.y>0.?1.:.42;
+      vec3 room=mix(vec3(.145,.128,.10),vec3(.09,.125,.15),house)*light;
+      room*=1.-.49*pos.z/bounds.z;
+      // Decor, furnishing and curtain choice have independent random streams.
+      vec3 picks=fract(vec3(seed)*vec3(71.53,193.13,563.71)+house*vec3(23.7,17.1,31.2));
+      float style=store?5.+floor(picks.x*2.):floor(picks.x*5.);
+      float flip=picks.y>.5?1.:-1.;
+      vec3 timber=mix(vec3(.067,.037,.025),vec3(.25,.17,.092),picks.z);
+      vec3 fabric=mix(vec3(.042,.096,.119),vec3(.24,.115,.058),picks.y);
+      room*=mix(vec3(1.27,1.07,.88),vec3(.92,1.06,1.3),picks.z);
+      if(t.y>hit){
+        float u=wall.x*flip;
+        vec2 art=abs(vec2(u-.45+picks.z,wall.y-.19-picks.y*.29));
+        if(style==1.||style==3.){
+          // Tall bookcase or shoji screen on the rear wall.
+          if(abs(u)<1.14 && t.z<=hit){
+            vec2 grid=fract(wall*vec2(2.2,3.4));
+            room=style==3.?vec3(.32,.29,.22):mix(timber,fabric,fract(floor(u*12.)*.61));
+            if(grid.x<.07||grid.y<.1)room=timber*.54;
+          }
+        }else if(max(art.x/.39,art.y/.28)<1.)room=art.x>.34||art.y>.23?timber*.46:fabric*1.6;
+        if(pos.y<-.45-picks.y*.37)room*=vec3(.54,.39,.26);
+        if(store && pos.y<.72)room*=mix(.36,1.65,step(.18,fract(pos.y*3.)));
+      }
+      float shelfZ=.72+picks.y*1.32;
+      if(hit>shelfZ){
+        vec2 q=p+ray.xy*shelfZ;
+        q.x=q.x*flip+(picks.z-.5)*extent.x*.73;
+        if(style==0.){
+          // Sofa and cushions.
+          if(abs(q.x)<.95 && q.y<-.14)room=fabric*(.72+.22*step(.05,fract(q.x*1.7)));
+          if(length((q-vec2(.47,-.17))*vec2(4.,6.))<1.)room=timber*1.6;
+        }else if(style==1.||style==6.){
+          // Desk, monitor and stand.
+          if(abs(q.x)<.76 && abs(q.y+.27)<.04)room=timber;
+          if(abs(q.x)<.05 && q.y>-.27 && q.y<.1)room=vec3(.032);
+          if(abs(q.x)<.32 && abs(q.y-.04)<.19)room=vec3(.026,.046,.062);
+        }else if(style==2.||style==5.){
+          // Storage or shop display.
+          if(abs(q.x)<(store?extent.x*.46:.67)){
+            if(q.y<-.26)room=timber;
+            float book=fract(q.x*8.),id=floor(q.x*8.);
+            float h=.12+.22*fract(id*.618+picks.y);
+            if(q.y>=-.26 && q.y<h-.26 && book<.88)room=mix(fabric,vec3(.32,.27,.2),fract(id*.37));
+          }
+        }else if(style==3.){
+          if(abs(q.x)<.72 && abs(q.y+.48)<.055)room=timber;
+          if(abs(q.x-.46)<.026 && q.y<.2)room=timber;
+          if(abs(q.x-.46)<.17-.18*q.y && abs(q.y-.21)<.115)room=vec3(.56,.44,.27);
+        }else{
+          if(abs(q.x)<.92 && q.y<-.24)room=timber;
+          if(abs(q.x)<.54 && abs(q.y-.14)<.29)room=vec3(.018,.028,.039);
+        }
+      }
+      // Pot and offset foliage on a second plane closer to the sill.
+      if(picks.y>.46 && hit>.36){
+        vec2 pot=p+ray.xy*.36;
+        pot.x-=flip*.29*extent.x;
+        pot.y+=extent.y*.5;
+        if(abs(pot.x)<.074+.17*pot.y && pot.y<.17)room=vec3(.31,.17,.085);
+        if(length((pot-vec2(.041,.295))*vec2(9.,6.4))<1.||
+           length((pot-vec2(-.075,.235))*vec2(10.,10.))<1.)room=vec3(.048,.13,.051);
+      }
+      // Curtain plane is set behind the glass. Limit displacement at grazing angles.
+      vec2 cloth=p+ray.xy*min(hit,.105);
+      float opening=hint==4.?.13:seed<.17?0.:seed<.67?.12+1.06*seed:1.8;
+      float fold=cos(cloth.x*51.+seed*8.);
+      float coverage=smoothstep(-aa.x,aa.x,abs(cloth.x)-opening*extent.x*.5);
+      vec3 linen=mix(vec3(.33,.31,.26),vec3(.17,.24,.26),fract(seed*7.));
+      linen*=.88+.15*fold*(1.-smoothstep(.025,.095,aa.x))+.08*cloth.y;
+      if(hint==3. || (seed>.85 && hint!=4. && !store)){
+        coverage=step((.34-seed*.76)*extent.y,cloth.y);
+        linen=vec3(.235,.23,.212)*(.96+.22*cos(cloth.y*94.)*(1.-smoothstep(.012,.052,aa.y)));
+      }
+      if(!store)room=mix(room,linen,.91*coverage);
+      float grazing=1.-clamp(viewRay.z/dist,0.,1.);
+      vec3 glass=mix(room,outgoingLight,.21+.56*grazing*grazing);
+      // Sash widths in metres with screen-space filtering for motion.
+      float panes=kind==2.?8.:kind==3.?1.:kind==5.?4.:store?max(2.,floor(extent.x/1.22)):2.;
+      vec2 edge=.5*extent-abs(p);
+      float bar=abs(fract(paneUv.x*panes+.5)-.5)*extent.x/panes;
+      float transom=(kind==2.||kind==5.||store)?abs(p.y-.27*extent.y):2.;
+      vec2 gap=min(edge-.046,vec2(bar-(kind==2.?.014:.024),transom-.022));
+      vec2 clearPane=smoothstep(-aa,aa,gap);
+      vec3 frame=hint==2.|| (hint!=1. && house>.48)?vec3(.56,.54,.49):vec3(.065,.057,.049);
+      glass*=.79+.21*smoothstep(.0,.12,edge.y);
+      outgoingLight=mix(outgoingLight,mix(frame,glass,clearPane.x*clearPane.y),lod);
+    }
+    #include <opaque_fragment>`);
+	};
+	var WindowBatch = class {
+		matrices = [];
+		params = [];
+		colors = [];
+		add(a, b, out, height, kind, house, hint, tint) {
+			const center = a.clone().lerp(b, .5).addScaledVector(out, .065);
+			const rotation = new three.Quaternion().setFromRotationMatrix(new three.Matrix4().lookAt(out, new three.Vector3(), up$1));
+			const size = new three.Vector3(a.distanceTo(b), height, 1);
+			this.matrices.push(new three.Matrix4().compose(center, rotation, size));
+			const seed = Math.sin(center.x * 12.9898 + center.y * 78.233 + center.z * 37.719) * 43758.5453;
+			this.params.push(Math.max(0, windowTypes.indexOf(kind)), seed - Math.floor(seed), house, Math.max(0, "-dfrc".indexOf(hint)));
+			this.colors.push(...new three.Color(tint).toArray());
+		}
+		flush(group) {
+			if (!this.matrices.length) return;
+			const geometry = new three.PlaneGeometry();
+			geometry.setAttribute("windowData", new three.InstancedBufferAttribute(new Float32Array(this.params), 4));
+			const mesh = new three.InstancedMesh(geometry, material$1, this.matrices.length);
+			this.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+			mesh.instanceColor = new three.InstancedBufferAttribute(new Float32Array(this.colors), 3);
+			mesh.name = "Interior windows";
+			mesh.receiveShadow = true;
+			group.add(mesh);
+		}
+	};
+	// route-sdk/railway/Facade.ts
+	const finishes = "pstcwm";
+	function facadeMaterial(atlas) {
+		const mat = new three.MeshStandardMaterial({
+			vertexColors: true,
+			side: three.DoubleSide,
+			roughness: .9
+		});
+		if (!atlas) return mat;
+		atlas.colorSpace = three.NoColorSpace;
+		atlas.wrapS = atlas.wrapT = three.ClampToEdgeWrapping;
+		mat.normalMap = atlas;
+		mat.onBeforeCompile = (s) => {
+			s.vertexShader = "attribute vec2 finish; varying vec2 vFinish;\n" + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vFinish=finish;`);
+			s.fragmentShader = "varying vec2 vFinish;\n" + s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+        float kind=floor(vFinish.x+.5);
+        float seed=vFinish.y;
+        float detail=(1.-smoothstep(22.,95.,length(vViewPosition)))*step(-.5,kind);
+        vec2 metres=vNormalMapUv;
+        // Preserve the physical pitch across wide walls, doors and windows.
+        float span=kind==2.?1.28:kind==1.?1.44:kind==5.?1.6:kind==4.?1.36:2.4;
+        vec2 tile=metres/span+vec2(seed,0.);
+        vec2 scale=vec2(256.)/vec2(864.,576.);
+        vec2 dx=dFdx(tile)*scale,dy=dFdy(tile)*scale;
+        vec2 wallSlope=vec2(0.);
+        float finishRough=.9;
+        float finishMetal=0.;
+        if(detail>0.){
+          vec2 cell=vec2(mod(kind,3.),1.-floor(kind/3.));
+          vec2 tc=cell/vec2(3.,2.)+(fract(tile)+.0625)*scale;
+          vec3 sampleWall=textureGrad(normalMap,tc,dx,dy).rgb;
+          // Stop sampling coarse mip levels before adjacent atlas cells bleed.
+          float crisp=1.-smoothstep(.035,.095,max(length(dx/scale),length(dy/scale)));
+          float relief=detail*crisp;
+          float grain=sampleWall.b-.502;
+          float foot=1.-smoothstep(.22,.6,metres.y);
+          float streak=sin(metres.x*1.8+seed*25.)*sin(metres.x*4.+seed*70.);
+          float stain=exp(-max(0.,metres.y-.3)*1.32)*(.12+.05*streak);
+          diffuseColor.rgb*=max(.3,1.+grain*1.36*relief);
+          diffuseColor.rgb*=1.-detail*(stain+.17*foot);
+          wallSlope=(sampleWall.rg-.502)*1.75*relief;
+          float rough=kind==2.?.46:kind==5.?.55:kind==4.?.8:.91;
+          finishRough=mix(.9,rough-.23*grain*crisp,detail);
+          if(kind==5.)finishMetal=.28*detail;
+        }`).replace("#include <roughnessmap_fragment>", "float roughnessFactor=finishRough;").replace("#include <metalnessmap_fragment>", "float metalnessFactor=finishMetal;").replace("#include <normal_fragment_maps>", "if(detail>0.) normal=normalize(tbn*vec3(wallSlope,1.));");
+		};
+		return mat;
+	}
 	// route-sdk/railway/Understory.ts
 	function plant(shrub) {
 		const p = [], c = [], idx = [];
@@ -409,11 +621,6 @@ var authored = (function(exports, three) {
 	const dark = 3159095;
 	const unit = new three.BoxGeometry();
 	const leaves = new three.PlaneGeometry(1, 1);
-	const architecturalGlass = new three.MeshStandardMaterial({
-		roughness: .21,
-		metalness: .29,
-		envMapIntensity: .8
-	});
 	const matte = new three.MeshStandardMaterial({ roughness: .86 });
 	const steel = new three.MeshStandardMaterial({
 		metalness: .38,
@@ -428,7 +635,6 @@ var authored = (function(exports, three) {
 	]) tex.repeat.set(3, .5);
 	var Batch = class {
 		items = [
-			[],
 			[],
 			[],
 			[],
@@ -454,7 +660,6 @@ var authored = (function(exports, three) {
 					leafMat,
 					stone,
 					bed,
-					architecturalGlass,
 					coastRoad
 				][k], list.length);
 				list.forEach(([mat, col], i) => {
@@ -526,6 +731,10 @@ var authored = (function(exports, three) {
 			surface.roughnessMap.channel = 1;
 		}
 		const fronts = new Map(homes.map((home, i) => [home, detail?.frontages[i]]));
+		const walls = data.walls?.length === homes.length ? data.walls : void 0;
+		const exterior = facadeMaterial(walls ? texture("walls.png") : void 0);
+		const finishByHome = new Map(homes.map((home, i) => [home, walls?.[i]?.toLowerCase()]));
+		const windowLabels = new Map(homes.map((home, i) => [home, data.windows?.slice(2 * i, 2 * i + 2)]));
 		const stacks = /* @__PURE__ */ new Map();
 		for (const home of homes) {
 			const key = Math.floor(home[0] / width);
@@ -936,7 +1145,7 @@ var authored = (function(exports, three) {
 							for (let j = 0; j < 4; j++) q.add(offset(m + j * .43, x + .38 + rand() * .35, 2.73 + rand() * .7), new three.Vector3(2.33, 2.12, 1), new three.Quaternion().setFromAxisAngle(up, rand() * 3), 0xabcf75, 2);
 						} else if (m % 6 === 0 && rand() < .52) clutter(m, x + 3.2);
 					}
-					run(m, -8.05, -.5, 10.3, .34, 1.54, 9014156, 6);
+					run(m, -8.05, -.5, 10.3, .34, 1.54, 9014156, 5);
 					for (const x of [
 						-3.2,
 						-7.95,
@@ -1046,24 +1255,29 @@ var authored = (function(exports, three) {
 					cross(s.m + 9.6, -.96, .96, 1.18, .21, .17, white);
 				}
 			}
+			const glazing = new WindowBatch();
+			const uv = [], finish = [];
 			const faces = [], colors = [];
-			const tri = (a, b, c, color) => {
+			const tri = (a, b, c, color, roofFace = false) => {
 				faces.push(...a, ...b, ...c);
+				if (walls && roofFace) {
+					uv.push(0, 0, 1, 0, 0, 1);
+					finish.push(-1, 0, -1, 0, -1, 0);
+				}
 				const rgb = new three.Color(color).toArray();
 				colors.push(...rgb, ...rgb, ...rgb);
 			};
 			for (const home of stacks.get(key) ?? []) {
 				const [m, h, tint, coords, matched] = home;
+				const finishIndex = finishes.indexOf(finishByHome.get(home) ?? "p");
+				const phase = Math.abs(coords[0] * .317 + coords[1] * .613) % 1;
+				let perimeter = 0;
 				const front = fronts.get(home);
 				const profile = styles.get(home);
 				const streetLot = has("street_running", m) || !!front;
-				const windowKind = profile?.[0] && profile[0] !== "pair" ? profile[0] : [
-					"balcony",
-					"wide",
-					"pair",
-					"lattice",
-					"small"
-				][Math.floor(m) % 5];
+				const label = windowLabels.get(home);
+				const windowKind = label && windowTypes["pblvsw".indexOf(label[0].toLowerCase())] || profile?.[0] || "pair";
+				const sash = label?.[1] ?? "-";
 				const track = frame(m).center;
 				const base = track.y - (has("elevated", m) ? 6.9 : .74);
 				const tinting = front?.[0] || tint || [
@@ -1082,6 +1296,7 @@ var authored = (function(exports, three) {
 				][Math.floor(rand() * 4)];
 				const ring = [];
 				for (let n = 0; n < coords.length; n += 2) ring.push(new three.Vector2(coords[n], coords[n + 1]));
+				const winding = three.ShapeUtils.isClockWise(ring) ? 1 : -1;
 				const pt = (i, y) => [
 					ring[i].x,
 					base + y,
@@ -1094,11 +1309,18 @@ var authored = (function(exports, three) {
 					6583934,
 					3754067
 				][Math.floor(rand() * 3)];
-				const pitch = streetLot ? windowKind === "wide" ? 4 : windowKind === "small" ? 2.1 : 2.45 + rand() * 1.12 : 2.2 + rand() * 1.7;
+				const originalPitch = streetLot ? windowKind === "wide" ? 4 : windowKind === "small" ? 2.1 : 2.45 + rand() * 1.12 : 2.2 + rand() * 1.7;
+				const pitch = windowKind === "wide" ? 3.9 : windowKind === "vertical" ? 2.05 : windowKind === "small" ? 2.45 : originalPitch;
 				let signed = false;
 				for (let i = 0; i < ring.length; i++) {
 					const j = (i + 1) % ring.length;
 					const a = pt(i, -3), b = pt(j, -3), c = pt(j, high), d = pt(i, high);
+					if (walls) {
+						const u = perimeter;
+						perimeter += ring[i].distanceTo(ring[j]);
+						uv.push(u, -3, perimeter, -3, perimeter, high, u, -3, perimeter, high, u, high);
+						for (let k = 0; k < 6; k++) finish.push(finishIndex, phase);
+					}
 					tri(a, b, c, tinting);
 					tri(a, c, d, tinting);
 					const v = new three.Vector3(...d), z = new three.Vector3(...c);
@@ -1107,7 +1329,22 @@ var authored = (function(exports, three) {
 					const toward = track.clone().sub(mid);
 					toward.y = 0;
 					const dist = toward.length();
-					if (dist > 52 || Math.abs(normal.dot(toward)) < dist * .18) continue;
+					const outerNormal = normal.clone().multiplyScalar(winding);
+					const facing = outerNormal.dot(toward) / Math.max(.01, dist);
+					if (dist > 52) continue;
+					if (facing < .075) {
+						const span = v.distanceTo(z);
+						if (dist < 25 && span > 3 && Math.abs(outerNormal.dot(frame(m).forward)) > .73 && facing > -.85) {
+							const bays = Math.min(4, Math.max(1, Math.floor(span / 4)));
+							for (let f = 1; f < Math.min(5, floors); f++) for (let col = 0; col < bays; col++) {
+								const center = (col + .48) / bays;
+								const half = Math.min(.74 / span, .24 / bays);
+								const edge = (t) => v.clone().lerp(z, t).setY(base + (f + .58) * high / floors);
+								glazing.add(edge(center - half), edge(center + half), outerNormal, 1.08, "pair", phase, sash, glass);
+							}
+						}
+						continue;
+					}
 					const n = Math.min(24, Math.floor(v.distanceTo(z) / pitch));
 					let entry = -1;
 					if (!n) continue;
@@ -1160,7 +1397,8 @@ var authored = (function(exports, three) {
 						][Math.floor(rand() * 4)];
 						if (front) for (let j = 0; j < 3; j++) strip(3.05 + j * .09, 1.04, .02, .02, white);
 						const kind = front?.[3] ?? profile?.[1] ?? (pitch > 3.38 ? "shutter" : pitch < 2.7 ? "wood" : "glass");
-						strip(1.86, .065, .16, 2.35, kind === "shutter" ? 0xaea99e : 3425098);
+						if (kind === "glass") glazing.add(edge(0, 1.86, .05), edge(1, 1.86, .05), normal, 2.35, "store", phase, "-", 3425098);
+						else strip(1.86, .065, .16, 2.35, kind === "shutter" ? 0xaea99e : 3425098);
 						strip(3.28, .49, .99, .19, canopy);
 						strip(3.14, .98, .09, .41, canopy);
 						strip(2.95, .99, .1, .047, white);
@@ -1209,47 +1447,23 @@ var authored = (function(exports, three) {
 						const y = (floor + .56) * high / floors;
 						for (let win = 0; win < n; win++) {
 							if (floor === 0 && win === entry) continue;
-							const l = (win + .19) / n, r = (win + .81) / n;
-							const p = v.clone().lerp(z, l).setY(base + y), e = v.clone().lerp(z, r).setY(base + y);
-							if (streetLot && dist < 26) {
-								const outward = normal.clone().multiplyScalar(normal.dot(toward) < 0 ? -1 : 1);
-								const pane = (t, h, d) => p.clone().lerp(e, t).addScaledVector(up, h).addScaledVector(outward, d);
-								const sill = windowKind === "small" ? .42 : windowKind === "balcony" ? .92 : .68;
-								const trim = pitch < 2.75 ? 4931899 : 0xe1dcd2;
-								q.beam(pane(0, 0, .03), pane(1, 0, .03), .12, sill * 2, rand() < .3 ? 9800828 : 3490634, 5);
-								for (const h of [
-									-sill,
-									sill,
-									sill * .58
-								]) q.beam(pane(0, h, .14), pane(1, h, .14), .12, .055, trim);
-								const count = windowKind === "lattice" ? 9 : windowKind === "wide" ? 4 : 2;
-								for (let i = 0; i <= count; i++) q.add(pane(i / count, 0, .145), new three.Vector3(.055, sill * 2, .055), new three.Quaternion(), trim);
+							const kind = windowKind === "balcony" && floor === 0 ? "pair" : windowKind === "small" && floor > 0 && !label?.startsWith("S") && (win + 1) % 3 !== 0 ? "pair" : windowKind;
+							const width = kind === "vertical" ? .29 : kind === "small" ? .42 : kind === "wide" ? .82 : kind === "balcony" ? .77 : .56 + phase * .12;
+							const sill = Math.min(high / floors * .35, kind === "small" ? .42 : kind === "vertical" ? .86 : kind === "balcony" ? .92 : kind === "lattice" ? .62 : .71);
+							const midY = y + (kind === "small" ? .22 : kind === "balcony" ? -.15 : 0);
+							const halfWidth = Math.min(width / 2, (kind === "small" ? .61 : kind === "wide" ? 1.85 : 1.28) * n / v.distanceTo(z));
+							const p = v.clone().lerp(z, (win + .5 - halfWidth) / n).setY(base + midY);
+							const e = v.clone().lerp(z, (win + .5 + halfWidth) / n).setY(base + midY);
+							const pane = (t, h, d) => p.clone().lerp(e, t).addScaledVector(up, h).addScaledVector(outerNormal, d);
+							glazing.add(p, e, outerNormal, sill * 2, kind, phase, sash, glass);
+							if (dist < 28) {
+								const trim = sash === "d" || sash !== "f" && phase <= .48 ? 4931899 : 0xe1dcd2;
+								q.beam(pane(0, -sill, .09), pane(1, -sill, .09), .26, .085, trim);
 								if (floor > 0 && windowKind === "balcony") {
 									q.beam(pane(0, -sill, .39), pane(1, -sill, .39), .95, .14, 0xb7ac9d);
 									q.beam(pane(0, .06, .82), pane(1, .06, .82), .075, .066, dark);
 									for (let i = 0; i <= 10; i++) q.add(pane(i / 10, -.42, .82), new three.Vector3(.04, .94, .04), new three.Quaternion(), dark);
-								} else q.beam(pane(0, sill + .12, .22), pane(1, sill + .12, .22), .48, .082, 8813940);
-								continue;
-							}
-							q.beam(p, e, .14, 1.28, rand() < .14 ? 9669752 : glass);
-							if (shop) {
-								for (const v of [p, e]) q.add(v, new three.Vector3(.22, 1.42, .22), new three.Quaternion(), 0xe2dfd4);
-								q.beam(p.clone().addScaledVector(up, .64), e.clone().addScaledVector(up, .64), .25, .11, 0xd6d3cb);
-								if (pitch > 2.9) {
-									q.beam(p.clone().addScaledVector(up, -.67), e.clone().addScaledVector(up, -.67), 1.68, .13, iron);
-									for (let j = 0; j < 8; j++) {
-										const pt = p.clone().lerp(e, j / 7).addScaledVector(normal, normal.dot(toward) < 0 ? -.78 : .78);
-										q.add(pt.addScaledVector(up, -.23), new three.Vector3(.03, .86, .03), new three.Quaternion(), dark);
-									}
-								}
-							}
-							if (dist < 32) {
-								q.add(p.clone().lerp(e, .5), new three.Vector3(.16, 1.32, .16), new three.Quaternion(), 0x9c9d98);
-								q.beam(p.clone().addScaledVector(up, .69), e.clone().addScaledVector(up, .69), .26, .105, tinting);
-							}
-							if (dist < 24) {
-								q.beam(p.addScaledVector(up, -.72), e.addScaledVector(up, -.72), .34, .13, white);
-								if (!shop && floor > 0 && floors > 2 && pitch > 2.9) q.beam(p, e, 1.44, .53, tinting);
+								} else if (streetLot || dist < 14) q.beam(pane(0, sill + .09, .11), pane(1, sill + .09, .11), .28, .065, trim);
 							}
 						}
 					}
@@ -1260,22 +1474,24 @@ var authored = (function(exports, three) {
 						peak.x,
 						base + high + 1.34,
 						peak.y
-					], roof);
+					], roof, true);
 				}
-				for (const [a, b, c] of three.ShapeUtils.triangulateShape(ring, [])) tri(pt(a, high), pt(b, high), pt(c, high), roof);
+				for (const [a, b, c] of three.ShapeUtils.triangulateShape(ring, [])) tri(pt(a, high), pt(b, high), pt(c, high), roof, true);
 			}
 			if (faces.length) {
 				const g = new three.BufferGeometry();
 				g.setAttribute("position", new three.Float32BufferAttribute(faces, 3));
 				g.setAttribute("color", new three.Float32BufferAttribute(colors, 3));
 				g.computeVertexNormals();
-				const mesh = new three.Mesh(g, new three.MeshStandardMaterial({
-					vertexColors: true,
-					side: three.DoubleSide
-				}));
+				if (walls) {
+					g.setAttribute("uv", new three.Float32BufferAttribute(uv, 2));
+					g.setAttribute("finish", new three.Float32BufferAttribute(finish, 2));
+				}
+				const mesh = new three.Mesh(g, exterior);
 				mesh.castShadow = mesh.receiveShadow = true;
 				group.add(mesh);
 			}
+			glazing.flush(group);
 			q.flush(group, bed);
 			wild?.flush();
 			scene.add(group);

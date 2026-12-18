@@ -240,3 +240,21 @@ semantic_ground.py 的 gardens 会在现有语义图、建筑轮廓和轨道里�
 - StreetMaterials.ts 使用沿线米制 UV 叠加法线、粗糙度和明暗细节。地表细节在 16–80 米淡出，道床在 14–70 米淡出。底色仍来自航拍烘焙。道床和共轨道路使用独立材质。
 - Understory.ts 按 30 米分组复用两套网格，25–49 米缩小淡出。tuft 是语义地表上的草簇采样点。轨肩、花坛和灌木丛附近的补植由 LocalLine.ts 在加载时生成，属于美术推算。仅在有 groundDetail 标识的线路启用。
 - 验证时先运行 test_aerial.py 和 test_street.py，再运行 npm test 和 npm run build。升级 Three.js 时需在浏览器检查 ShaderChunk 插入点、材质切换和车窗视角的斜视闪烁。
+
+#### 离线建筑墙材
+
+build_local.py 调用 walls.py，复用已有的 inventory、bindings 和可选 observations，不调用模型。每个可辨材质的观测 ID 只贡献一次街区统计，按首次可辨时的相机里程分入 250 米区段。明确匹配的房屋优先取标注，其他按建筑用途、高度、区段频率和建筑 ID 确定性选材。
+
+corridor.json 的 walls 与 homes 按索引一一对应。p/s/t/c/w/m 分别为灰泥、横挂板、瓷砖、混凝土、木板、波纹金属。大写表示绑定记录提供材质线索，小写为推断。不要独立重排 homes。nature/walls.png 是线性数据图集，RG 存法线偏移、B 存明暗。Facade.ts 以米为单位沿轮廓展开，屋顶跳过，旧包无 walls 时保留顶点色。更新后运行 route:pack。
+
+#### 窗型与室内视差
+
+build_local.py 在墙材分配后运行 window_styles.py，复用 bindings 中的 windows、已校准的 observations、街道 profiles 与建筑用途。不需要新的权重或影像。corridor.json 中 windows 与 homes 同序，每栋两字符。第一位 p/b/l/v/s/w 分别为推拉、阳台、格窗、窄长、小窗、宽窗。大写表示有直接窗型标注。小写来自沿街风格或按用途和 250 米区段统计推断。第二位 d/f/r/c/- 表示深框、白框、百叶或雨户、窗帘、无特定提示。窗帘开合和室内物件均为布景。
+
+Windows.ts 每区段使用一个实例批次。窗面向外，按真实宽高在局部坐标中计算视线与虚拟室内盒、柜台、窗帘的交点，使用不透明深度测试。24–68 米渐变至基础玻璃。近景窗台、阳台保留几何体。只对轨旁可见面布置窗户，旧线路包可回退至已有立面风格。打包后建议在车窗视角相邻里程检查遮挡、透视和窗帘稳定性。
+
+#### 双向运行和室内陈设
+
+route.json 的 direction 表示递增里程方向，up 为上行，down 为下行（缺省）。反向运行按末站停车标换算里程，镜像区间限速和有时刻数据的运行时分。场景和光照仍使用原始里程。可通过场景导出的 reviewOffset 提供反向股道的横向和垂直偏移。原视频对照保留在线路包默认方向。切换方向会从新起点重新开始，请先存档。
+
+分块建筑可在 route.json 中通过 wallAtlas 指定与墙材同格式的图集。两条线复用 Windows.ts，基于窗户中心和建筑种子选取室内风格、陈设位置、配色和窗帘。音效来自 OpenDGo/public/audio/sources.txt 所列 CC0 录音。

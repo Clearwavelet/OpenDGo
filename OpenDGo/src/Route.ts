@@ -31,6 +31,8 @@ type Pov = {
 }
 type Manifest = {
   version: 1
+  direction?: 'up' | 'down'
+  wallAtlas?: string
   id: string
   title: string
   alignment: string

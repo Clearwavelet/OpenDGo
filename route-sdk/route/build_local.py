@@ -121,6 +121,7 @@ def build():
     limits = sorted([[pos(m), v] for m, v in cfg["limitsByMapM"]])
     manifest = {
         "version": 1,
+        "direction": project.get("direction", "down"),
         "id": project["id"],
         "title": cfg["title"],
         "alignment": "alignment.json",
@@ -305,6 +306,14 @@ def build():
         street["surfaces"] = [
             surface(dest, xz, arc, span, homes) for span in spans_driven
         ]
+    from walls import assign, atlas
+    from window_styles import assign_windows
+
+    observations = survey / "observations.json"
+    frames = read(observations) if observations.exists() else []
+    walls = assign(ids, homes, buildings, bindings, frames, pos)
+    windows = assign_windows(ids, homes, buildings, bindings, frames, pos, street.get("profiles", {}))
+    atlas(dest / "nature")
     crossings.sort()
     save(
         dest / "corridor.json",
@@ -315,6 +324,8 @@ def build():
             "spans": spans,
             "crossings": crossings,
             "homes": homes,
+            "walls": walls,
+            "windows": windows,
             "streetDetails": street,
             "island": cfg.get("island"),
         },

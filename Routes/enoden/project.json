@@ -1,5 +1,6 @@
 {
   "id": "enoden",
+  "direction": "up",
   "scene": "../../route-sdk/railway/LocalLine.ts",
   "operator": "江ノ島電鉄",
   "line": "江ノ島電鉄線",

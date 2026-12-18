@@ -72,6 +72,36 @@ class SequenceTests(unittest.TestCase):
             )
             self.assertTrue(np.isin(mask.sum(axis=2), [0, 255]).all())
 
+    def test_windows(self):
+        from window_styles import assign_windows
+
+        route = read(package / "corridor.json")
+        if "windows" in route:
+            self.assertEqual(len(route["windows"]), 2 * len(route["homes"]))
+            self.assertRegex(route["windows"], r"^(?:[pblvswPBLVSW][-dfrc])+$")
+        ids = ["A", "B"]
+        buildings = [{"id": k, "usage": "住宅"} for k in ids]
+        bindings = {
+            "A": {"observations": [{"appearance": {"windows": "白框阳台推拉窗"}}]}
+        }
+        frame = {"camera_m_est": 18, "buildings": [{"id": "X", "windows": "小窗"}]}
+
+        def style(count):
+            return assign_windows(
+                ids,
+                [(17, 6), (20, 7)],
+                buildings,
+                bindings,
+                [frame] * count,
+                float,
+                {0: ["wide", "house"]},
+            )
+
+        result = style(1)
+        self.assertEqual(result[:2], "Bf")
+        self.assertTrue(result[2].islower())
+        self.assertEqual(result, style(20))
+
     def test_street(self):
         plan = read(package / "corridor.json")
         details = plan["streetDetails"]

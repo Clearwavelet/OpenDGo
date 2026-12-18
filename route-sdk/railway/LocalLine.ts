@@ -1,6 +1,8 @@
 import { trafficBatch, type Placement, type Fleet } from './Traffic'
 // Single-track corridor compiled by build_local.py. Distances increase in driving order.
 import * as T from 'three'
+import { WindowBatch, windowKeys, windowTypes } from './Windows'
+import { facadeMaterial, finishes } from './Facade'
 import { understory } from './Understory'
 import { pavement, ribbon, terrain, groundLayers, trackBed } from './StreetMaterials'
 type Stop = { code: string; name: string; m: number; signalOnly?: boolean }
@@ -27,6 +29,8 @@ type Context = {
     spans: Record<string, Span[]>
     crossings: number[]
     homes: House[]
+    walls?: string
+    windows?: string
     island?: [number, number, number, number]
     streetDetails?: {
       frontages: Record<number, [number, number, string, string]>
@@ -55,11 +59,6 @@ const white = 0xe9e6d9,
   dark = 0x303437
 const unit = new T.BoxGeometry(),
   leaves = new T.PlaneGeometry(1, 1)
-const architecturalGlass = new T.MeshStandardMaterial({
-  roughness: 0.21,
-  metalness: 0.29,
-  envMapIntensity: 0.8,
-})
 const matte = new T.MeshStandardMaterial({ roughness: 0.86 }),
   steel = new T.MeshStandardMaterial({ metalness: 0.38, roughness: 0.34 })
 type Item = [T.Matrix4, number]
@@ -67,7 +66,7 @@ const coastRoad = pavement()
 coastRoad.vertexColors = false
 for (const tex of [coastRoad.map, coastRoad.normalMap, coastRoad.roughnessMap]) tex!.repeat.set(3, 0.5)
 class Batch {
-  items: Item[][] = [[], [], [], [], [], [], []]
+  items: Item[][] = [[], [], [], [], [], []]
   add(center: T.Vector3, size: T.Vector3, rotation: T.Quaternion, c: number, k = 0) {
     this.items[k].push([new T.Matrix4().compose(center, rotation, size), c])
   }
@@ -83,7 +82,7 @@ class Batch {
       if (!list.length) return
       const mesh = new T.InstancedMesh(
         k === 2 ? leaves : unit,
-        [matte, steel, leafMat, stone, bed, architecturalGlass, coastRoad][k],
+        [matte, steel, leafMat, stone, bed, coastRoad][k],
         list.length,
       )
       list.forEach(([mat, col], i) => {
@@ -163,6 +162,10 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
     surface.roughnessMap!.channel = 1
   }
   const fronts = new Map(homes.map((home, i) => [home, detail?.frontages[i]]))
+  const walls = data.walls?.length === homes.length ? data.walls : undefined
+  const exterior = facadeMaterial(walls ? texture('walls.png') : undefined)
+  const finishByHome = new Map(homes.map((home, i) => [home, walls?.[i]?.toLowerCase()]))
+  const windowLabels = new Map(homes.map((home, i) => [home, data.windows?.slice(2 * i, 2 * i + 2)]))
   const stacks = new Map<number, House[]>()
   for (const home of homes) {
     const key = Math.floor(home[0] / width)
@@ -690,7 +693,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
             }
           } else if (m % 6 === 0 && rand() < 0.52) clutter(m, x + 3.2)
         }
-        run(m, -8.05, -0.5, 10.3, 0.34, 1.54, 0x898b8c, 6)
+        run(m, -8.05, -0.5, 10.3, 0.34, 1.54, 0x898b8c, 5)
         for (const x of [-3.2, -7.95, -12.6]) run(m, x, -0.32, 0.12, 0.02, 1.64, x === -7.95 ? yellow : white)
         if (m % 3 === 0 && !crossing) for (const x of [-2.4, -13.45]) post(m, x, 1.12, 0.09, iron)
         if (m % 42 === 0 && !crossing) {
@@ -842,22 +845,33 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       }
     }
     // Extrude actual clipped outlines. Batch per section and keep openings on the rail-facing walls.
+    const glazing = new WindowBatch()
+    const uv: number[] = [],
+      finish: number[] = []
     const faces: number[] = [],
       colors: number[] = []
-    const tri = (a: number[], b: number[], c: number[], color: number) => {
+    const tri = (a: number[], b: number[], c: number[], color: number, roofFace = false) => {
       faces.push(...a, ...b, ...c)
+      if (walls && roofFace) {
+        // Roof triangles have no vertical finish.
+        uv.push(0, 0, 1, 0, 0, 1)
+        finish.push(-1, 0, -1, 0, -1, 0)
+      }
       const rgb = new T.Color(color).toArray()
       colors.push(...rgb, ...rgb, ...rgb)
     }
     for (const home of stacks.get(key) ?? []) {
       const [m, h, tint, coords, matched] = home
+      const finishIndex = finishes.indexOf(finishByHome.get(home) ?? 'p')
+      const phase = Math.abs(coords[0] * 0.317 + coords[1] * 0.613) % 1
+      let perimeter = 0
       const front = fronts.get(home)
       const profile = styles.get(home)
       const streetLot = has('street_running', m) || !!front
+      const label = windowLabels.get(home)
       const windowKind =
-        profile?.[0] && profile[0] !== 'pair'
-          ? profile[0]
-          : ['balcony', 'wide', 'pair', 'lattice', 'small'][Math.floor(m) % 5]
+        (label && windowTypes[windowKeys.indexOf(label[0].toLowerCase())]) || profile?.[0] || 'pair'
+      const sash = label?.[1] ?? '-'
       const track = frame(m).center
       const base = track.y - (has('elevated', m) ? 6.9 : 0.74)
       const tinting =
@@ -867,17 +881,26 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       const roof = [0x595959, 0x424e59, 0x905c50, 0x747d80][Math.floor(rand() * 4)]
       const ring: T.Vector2[] = []
       for (let n = 0; n < coords.length; n += 2) ring.push(new T.Vector2(coords[n], coords[n + 1]))
+      const winding = T.ShapeUtils.isClockWise(ring) ? 1 : -1
       const pt = (i: number, y: number) => [ring[i].x, base + y, ring[i].y]
       const high = Math.min(54, h)
       const floors = Math.max(1, Math.round(high / 3.25))
       const glass = matched ? 0x395564 : [0x4f6168, 0x64767e, 0x394853][Math.floor(rand() * 3)]
-      const pitch = streetLot
+      const originalPitch = streetLot
         ? windowKind === 'wide'
           ? 4
           : windowKind === 'small'
             ? 2.1
             : 2.45 + rand() * 1.12
         : 2.2 + rand() * 1.7
+      const pitch =
+        windowKind === 'wide'
+          ? 3.9
+          : windowKind === 'vertical'
+            ? 2.05
+            : windowKind === 'small'
+              ? 2.45
+              : originalPitch
       let signed = false
       for (let i = 0; i < ring.length; i++) {
         const j = (i + 1) % ring.length
@@ -885,6 +908,12 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
           b = pt(j, -3),
           c = pt(j, high),
           d = pt(i, high)
+        if (walls) {
+          const u = perimeter
+          perimeter += ring[i].distanceTo(ring[j])
+          uv.push(u, -3, perimeter, -3, perimeter, high, u, -3, perimeter, high, u, high)
+          for (let k = 0; k < 6; k++) finish.push(finishIndex, phase)
+        }
         tri(a, b, c, tinting)
         tri(a, c, d, tinting)
         const v = new T.Vector3(...d),
@@ -894,7 +923,39 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
         const toward = track.clone().sub(mid)
         toward.y = 0
         const dist = toward.length()
-        if (dist > 52 || Math.abs(normal.dot(toward)) < dist * 0.18) continue
+        const outerNormal = normal.clone().multiplyScalar(winding)
+        const facing = outerNormal.dot(toward) / Math.max(0.01, dist)
+        // A passing train sees the gable end before it is abreast of a house.
+        // Add only shallow side lights there, never a second entrance or shop.
+        if (dist > 52) continue
+        if (facing < 0.075) {
+          const span = v.distanceTo(z)
+          if (dist < 25 && span > 3 && Math.abs(outerNormal.dot(frame(m).forward)) > 0.73 && facing > -0.85) {
+            const bays = Math.min(4, Math.max(1, Math.floor(span / 4)))
+            for (let f = 1; f < Math.min(5, floors); f++) {
+              for (let col = 0; col < bays; col++) {
+                const center = (col + 0.48) / bays
+                const half = Math.min(0.74 / span, 0.24 / bays)
+                const edge = (t: number) =>
+                  v
+                    .clone()
+                    .lerp(z, t)
+                    .setY(base + ((f + 0.58) * high) / floors)
+                glazing.add(
+                  edge(center - half),
+                  edge(center + half),
+                  outerNormal,
+                  1.08,
+                  'pair',
+                  phase,
+                  sash,
+                  glass,
+                )
+              }
+            }
+          }
+          continue
+        }
         const n = Math.min(24, Math.floor(v.distanceTo(z) / pitch))
         let entry = -1
         if (!n) continue
@@ -985,7 +1046,9 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
           }
           const kind =
             front?.[3] ?? profile?.[1] ?? (pitch > 3.38 ? 'shutter' : pitch < 2.7 ? 'wood' : 'glass')
-          strip(1.86, 0.065, 0.16, 2.35, kind === 'shutter' ? 0xaea99e : 0x34434a)
+          if (kind === 'glass')
+            glazing.add(edge(0, 1.86, 0.05), edge(1, 1.86, 0.05), normal, 2.35, 'store', phase, '-', 0x34434a)
+          else strip(1.86, 0.065, 0.16, 2.35, kind === 'shutter' ? 0xaea99e : 0x34434a)
           strip(3.28, 0.49, 0.99, 0.19, canopy)
           strip(3.14, 0.98, 0.09, 0.41, canopy)
           strip(2.95, 0.99, 0.1, 0.047, white)
@@ -1054,93 +1117,61 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
           const y = ((floor + 0.56) * high) / floors
           for (let win = 0; win < n; win++) {
             if (floor === 0 && win === entry) continue
-            const l = (win + 0.19) / n,
-              r = (win + 0.81) / n
+            const kind =
+              windowKind === 'balcony' && floor === 0
+                ? 'pair'
+                : windowKind === 'small' && floor > 0 && !label?.startsWith('S') && (win + 1) % 3 !== 0
+                  ? 'pair'
+                  : windowKind
+            const width =
+              kind === 'vertical'
+                ? 0.29
+                : kind === 'small'
+                  ? 0.42
+                  : kind === 'wide'
+                    ? 0.82
+                    : kind === 'balcony'
+                      ? 0.77
+                      : 0.56 + phase * 0.12
+            const sill = Math.min(
+              (high / floors) * 0.35,
+              kind === 'small'
+                ? 0.42
+                : kind === 'vertical'
+                  ? 0.86
+                  : kind === 'balcony'
+                    ? 0.92
+                    : kind === 'lattice'
+                      ? 0.62
+                      : 0.71,
+            )
+            const midY = y + (kind === 'small' ? 0.22 : kind === 'balcony' ? -0.15 : 0)
+            const halfWidth = Math.min(
+              width / 2,
+              ((kind === 'small' ? 0.61 : kind === 'wide' ? 1.85 : 1.28) * n) / v.distanceTo(z),
+            )
             const p = v
-                .clone()
-                .lerp(z, l)
-                .setY(base + y),
-              e = v
-                .clone()
-                .lerp(z, r)
-                .setY(base + y)
-            if (streetLot && dist < 26) {
-              const outward = normal.clone().multiplyScalar(normal.dot(toward) < 0 ? -1 : 1)
-              const pane = (t: number, h: number, d: number) =>
-                p.clone().lerp(e, t).addScaledVector(up, h).addScaledVector(outward, d)
-              const sill = windowKind === 'small' ? 0.42 : windowKind === 'balcony' ? 0.92 : 0.68
-              const trim = pitch < 2.75 ? 0x4b413b : 0xe1dcd2
-              q.beam(
-                pane(0, 0, 0.03),
-                pane(1, 0, 0.03),
-                0.12,
-                sill * 2,
-                rand() < 0.3 ? 0x958c7c : 0x35434a,
-                5,
-              )
-              for (const h of [-sill, sill, sill * 0.58])
-                q.beam(pane(0, h, 0.14), pane(1, h, 0.14), 0.12, 0.055, trim)
-              const count = windowKind === 'lattice' ? 9 : windowKind === 'wide' ? 4 : 2
-              for (let i = 0; i <= count; i++)
-                q.add(
-                  pane(i / count, 0, 0.145),
-                  new T.Vector3(0.055, sill * 2, 0.055),
-                  new T.Quaternion(),
-                  trim,
-                )
+              .clone()
+              .lerp(z, (win + 0.5 - halfWidth) / n)
+              .setY(base + midY)
+            const e = v
+              .clone()
+              .lerp(z, (win + 0.5 + halfWidth) / n)
+              .setY(base + midY)
+            const pane = (t: number, h: number, d: number) =>
+              p.clone().lerp(e, t).addScaledVector(up, h).addScaledVector(outerNormal, d)
+            glazing.add(p, e, outerNormal, sill * 2, kind, phase, sash, glass)
+            if (dist < 28) {
+              const trim = sash === 'd' || (sash !== 'f' && phase <= 0.48) ? 0x4b413b : 0xe1dcd2
+              // Frame and mullions live in the shader. Keep projecting sills in 3D.
+              q.beam(pane(0, -sill, 0.09), pane(1, -sill, 0.09), 0.26, 0.085, trim)
               if (floor > 0 && windowKind === 'balcony') {
                 q.beam(pane(0, -sill, 0.39), pane(1, -sill, 0.39), 0.95, 0.14, 0xb7ac9d)
                 q.beam(pane(0, 0.06, 0.82), pane(1, 0.06, 0.82), 0.075, 0.066, dark)
                 for (let i = 0; i <= 10; i++)
                   q.add(pane(i / 10, -0.42, 0.82), new T.Vector3(0.04, 0.94, 0.04), new T.Quaternion(), dark)
-              } else q.beam(pane(0, sill + 0.12, 0.22), pane(1, sill + 0.12, 0.22), 0.48, 0.082, 0x867d74)
-              continue
-            }
-            q.beam(p, e, 0.14, 1.28, rand() < 0.14 ? 0x938c78 : glass)
-            if (shop) {
-              for (const v of [p, e]) q.add(v, new T.Vector3(0.22, 1.42, 0.22), new T.Quaternion(), 0xe2dfd4)
-              q.beam(
-                p.clone().addScaledVector(up, 0.64),
-                e.clone().addScaledVector(up, 0.64),
-                0.25,
-                0.11,
-                0xd6d3cb,
-              )
-              if (pitch > 2.9) {
-                q.beam(
-                  p.clone().addScaledVector(up, -0.67),
-                  e.clone().addScaledVector(up, -0.67),
-                  1.68,
-                  0.13,
-                  iron,
-                )
-                for (let j = 0; j < 8; j++) {
-                  const pt = p
-                    .clone()
-                    .lerp(e, j / 7)
-                    .addScaledVector(normal, normal.dot(toward) < 0 ? -0.78 : 0.78)
-                  q.add(
-                    pt.addScaledVector(up, -0.23),
-                    new T.Vector3(0.03, 0.86, 0.03),
-                    new T.Quaternion(),
-                    dark,
-                  )
-                }
-              }
-            }
-            if (dist < 32) {
-              q.add(p.clone().lerp(e, 0.5), new T.Vector3(0.16, 1.32, 0.16), new T.Quaternion(), 0x9c9d98)
-              q.beam(
-                p.clone().addScaledVector(up, 0.69),
-                e.clone().addScaledVector(up, 0.69),
-                0.26,
-                0.105,
-                tinting,
-              )
-            }
-            if (dist < 24) {
-              q.beam(p.addScaledVector(up, -0.72), e.addScaledVector(up, -0.72), 0.34, 0.13, white)
-              if (!shop && floor > 0 && floors > 2 && pitch > 2.9) q.beam(p, e, 1.44, 0.53, tinting)
+              } else if (streetLot || dist < 14)
+                q.beam(pane(0, sill + 0.09, 0.11), pane(1, sill + 0.09, 0.11), 0.28, 0.065, trim)
             }
           }
         }
@@ -1148,20 +1179,25 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       if (high < 10.5 && ring.length === 4 && !has('street_running', m)) {
         const peak = ring.reduce((sum, p) => sum.add(p), new T.Vector2()).multiplyScalar(0.25)
         for (let i = 0; i < 4; i++)
-          tri(pt(i, high), pt((i + 1) % 4, high), [peak.x, base + high + 1.34, peak.y], roof)
+          tri(pt(i, high), pt((i + 1) % 4, high), [peak.x, base + high + 1.34, peak.y], roof, true)
       }
       for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, []))
-        tri(pt(a, high), pt(b, high), pt(c, high), roof)
+        tri(pt(a, high), pt(b, high), pt(c, high), roof, true)
     }
     if (faces.length) {
       const g = new T.BufferGeometry()
       g.setAttribute('position', new T.Float32BufferAttribute(faces, 3))
       g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
       g.computeVertexNormals()
-      const mesh = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide }))
+      if (walls) {
+        g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+        g.setAttribute('finish', new T.Float32BufferAttribute(finish, 2))
+      }
+      const mesh = new T.Mesh(g, exterior)
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
     }
+    glazing.flush(group)
     q.flush(group, bed)
     wild?.flush()
     scene.add(group)

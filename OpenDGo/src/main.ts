@@ -1,3 +1,5 @@
+import { RailAudio } from './RailAudio'
+import { returnFrame, returnService } from './Direction'
 import { cabCamera } from './world/CabCamera'
 import { TilesManager } from './world/TilesManager'
 import * as T from 'three'
@@ -34,11 +36,35 @@ async function start() {
   const sky = new T.HemisphereLight(0xf5fbff, 0xd7d0ce, 1.55)
   const fill = new T.PointLight(0xffd69a, 0, 25, 1.45)
   scene.add(sun, sky, fill)
-  const { routes, manifest, frame, length, environment, metres, asset, tiles } = await loadRoute(scene)
-  const { pov, lighting, stations, speed, cameraHeight } = manifest
+  const {
+    routes,
+    manifest,
+    frame: baseFrame,
+    length: baseLength,
+    environment,
+    metres,
+    asset,
+    tiles,
+  } = await loadRoute(scene)
+  const { lighting, speed, cameraHeight } = manifest
+  const query = new URLSearchParams(location.search)
+  const outbound = manifest.direction ?? 'down'
+  const direction =
+    query.get('direction') === 'up' ? 'up' : query.get('direction') === 'down' ? 'down' : outbound
+  const returning = direction !== outbound
+  const end = manifest.stations.at(-1)!.m
+  const physical = (d: number) => (returning ? Math.max(0, end - d) : d)
+  const length = returning ? end : baseLength
+  const frame = returning ? returnFrame(baseFrame, end, environment.reviewOffset) : baseFrame
+  const limits = manifest.limits ?? [[0, speed]]
+  const service = returning
+    ? returnService(manifest.stations, limits)
+    : { stations: manifest.stations, limits }
+  const stations = service.stations
+  const pov = returning ? undefined : manifest.pov
   const vehicleId = new URLSearchParams(location.search).get('vehicle') ?? manifest.vehicle ?? '5000'
   const vehicle = await loadVehicle(scene, frame, length, vehicleId)
-  const game = new Service(stations, manifest.limits ?? [[0, speed]])
+  const game = new Service(stations, service.limits)
   const signal = stopSignal(scene)
   const icon = document.createElement('canvas')
   icon.width = icon.height = 256
@@ -86,8 +112,18 @@ async function start() {
   let exterior = false
   const sunDirection = new T.Vector3(...(lighting?.sun ?? [-0.73, 1.14, -0.52])).normalize()
   const survey = new URLSearchParams(location.search).has('survey')
-  const renderCab = cabCamera(renderer, camera, frame, lighting?.portal)
-  const maps = tiles ? new TilesManager(tiles, frame, length, scene, camera, renderer) : undefined
+  const renderCab = cabCamera(renderer, camera, baseFrame, lighting?.portal)
+  const maps = tiles
+    ? new TilesManager(
+        tiles,
+        baseFrame,
+        baseLength,
+        scene,
+        camera,
+        renderer,
+        manifest.wallAtlas ? asset(manifest.wallAtlas) : undefined,
+      )
+    : undefined
   const el = (id: string) => document.getElementById(id)!
   const info = el('info') as HTMLDetailsElement
   document.addEventListener('pointerdown', (e) => {
@@ -101,6 +137,7 @@ async function start() {
     const url = new URL(location.href)
     url.searchParams.set('route', select.value)
     url.searchParams.delete('vehicle')
+    url.searchParams.delete('direction')
     location.assign(url)
   }
   document.title = 'OpenDGo · ' + manifest.title
@@ -242,7 +279,23 @@ async function start() {
     () => el('restart').click(),
     chooseView,
   )
-  hud.bindProgress(game, manifest.id + '_' + vehicleId, (pause) => {
+  const railAudio = new RailAudio(el('sound'))
+  const dir = el('direction') as HTMLSelectElement
+  for (const value of ['up', 'down']) {
+    const stops = manifest.stations
+    const [a, b] = value === outbound ? [stops[0], stops.at(-1)!] : [stops.at(-1)!, stops[0]]
+    dir.add(new Option((value === 'up' ? '上行' : '下行') + ' · ' + a.name + ' → ' + b.name, value))
+  }
+  dir.value = direction
+  const seat = query.get('seat')
+  if (seat === 'left' || seat === 'right' || seat === 'cab') chooseView(seat)
+  dir.onchange = () => {
+    const url = new URL(location.href)
+    url.searchParams.set('direction', dir.value)
+    url.searchParams.set('seat', game.tour)
+    location.assign(url)
+  }
+  hud.bindProgress(game, manifest.id + '_' + vehicleId + (returning ? '_return' : ''), (pause) => {
     paused = pause
     exterior = false
     d = game.train.distance
@@ -320,9 +373,10 @@ async function start() {
       hud.update(game, paused, exterior)
     }
     signal(frame(Math.min(length, game.target.m + 4)), game.signal, !inspecting && game.remaining < 700)
-    const daylight = lighting ? T.MathUtils.smoothstep(d, ...lighting.daylight) : 1
+    const worldM = physical(d)
+    const daylight = lighting ? T.MathUtils.smoothstep(worldM, ...lighting.daylight) : 1
     sun.intensity = 0.35 + 2.48 * daylight
-    const hall = lighting ? 1 - T.MathUtils.smoothstep(d, ...lighting.hall) : 0
+    const hall = lighting ? 1 - T.MathUtils.smoothstep(worldM, ...lighting.hall) : 0
     sky.intensity = 1.03 + 0.72 * hall + 0.48 * daylight
     sky.color.set(0xd8e8ff).lerp(new T.Color(0xffebc9), hall)
     fill.position.copy(frame(d + (reverse ? -9 : 9)).at(0.7, 5.65))
@@ -331,10 +385,11 @@ async function start() {
       (v, [a, b]) =>
         Math.max(
           v,
-          T.MathUtils.smoothstep(d, a - 8, a + 28) * (1 - T.MathUtils.smoothstep(d, b - 32, b + 4)),
+          T.MathUtils.smoothstep(worldM, a - 8, a + 28) * (1 - T.MathUtils.smoothstep(worldM, b - 32, b + 4)),
         ),
       0,
     )
+    railAudio.update(game, paused || inspecting, cover)
     sun.intensity *= 1 - cover
     sky.intensity *= 1 - 0.82 * cover
     fill.intensity += 8 * cover
@@ -428,7 +483,8 @@ async function start() {
         if (dwell > 0 && dwell <= stop.dwell) operation = { target: stop.m, dwell }
       }
     }
-    environment(d, operation)
+    if (returning && operation) operation.target = manifest.stations[stations.length - 1 - game.next].m
+    environment(worldM, operation)
     if (maps) {
       maps.tiles.group.visible = cover < 0.98
       if (maps.tiles.group.visible) maps.update()

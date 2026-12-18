@@ -1,0 +1,8 @@
+OpenDGo railway sound set. All three source recordings are CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+Distributed as mono MP3 edits of Freesound HQ previews.
+rolling.mp3 — craigsmith, G49-09-Train Interior.wav, https://freesound.org/people/craigsmith/sounds/438798/
+Excerpt 2–15 seconds, filtered, with a one-second loop crossfade.
+air.mp3 — totalcult, Train Air Brake 01.wav, https://freesound.org/people/totalcult/sounds/388568/
+door.mp3 — iamaviolin, Train Door Closing, https://freesound.org/people/iamaviolin/sounds/439494/
+Air and door recorded outside the simulated routes. Short fades applied.

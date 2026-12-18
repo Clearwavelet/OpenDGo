@@ -1,3 +1,4 @@
+import type { WindowBatch } from './Windows'
 import * as T from 'three'
 const trim = [
   0xd3cbc0, 0xc2b8aa, 0xe0dfd7, 0xa3816c, 0x929a99, 0xe5e1d9, 0xbfb09b, 0xb8bbb5, 0xcfae83, 0x805d52,
@@ -14,6 +15,8 @@ export function dressWalls(
   colors: T.Color[],
   trimColors: T.Color[],
   onWindow?: (triangle: number) => void,
+  glazing?: WindowBatch,
+  exterior?: T.MeshStandardMaterial,
 ) {
   const g = mesh.geometry,
     p = g.attributes.position,
@@ -36,6 +39,8 @@ export function dressWalls(
   }[] = g.userData.districts ?? []
   const styles: [number, string, number, number][] = g.userData.styles ?? []
   let cursor = 0
+  const uv = new T.BufferAttribute(new Float32Array(p.count * 2), 2)
+  const layer = new T.BufferAttribute(new Float32Array(p.count * 2), 2)
   const finish = new T.BufferAttribute(new Float32Array(p.count), 1)
   const tint = new T.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3)
   const shade = new T.Color(),
@@ -99,6 +104,28 @@ export function dressWalls(
                       : usage === 'house'
                         ? 4
                         : 0
+      if (exterior) {
+        const dir = (Math.abs(axis.x) > Math.abs(axis.z) ? axis.x : axis.z) < 0 ? -1 : 1
+        const type =
+          coat === 1
+            ? 2
+            : coat === 2
+              ? 5
+              : coat === 4
+                ? usage === 'house'
+                  ? seed % 7 === 0
+                    ? 4
+                    : 1
+                  : 0
+                : coat === 3
+                  ? -1
+                  : 3
+        for (const vertex of ids) {
+          const u = ((axis.x * p.getX(vertex) + axis.z * p.getZ(vertex)) * dir) / w
+          uv.setXY(vertex, u, p.getY(vertex) - Math.min(a.y, b.y, c.y))
+          layer.setXY(vertex, type, draw)
+        }
+      }
       for (const vertex of ids) finish.setX(vertex, coat)
       const wall = profile && profile[0] >= 0 ? profile[0] : palette[(seed >>> 7) % palette.length]
       shade.setHex(wall)
@@ -216,13 +243,7 @@ export function dressWalls(
       if (close && w > 4 && !blind) {
         const end = w / 2 - 0.22
         for (let y = 1; y < h - 0.4; y += 2.8) detail(-end, a.y + y, 0.13, 0.21, 0.065, 0.19, 0x434441)
-        if (
-          h > 9 &&
-          w > 6 &&
-          face % 3 !== 0 &&
-          (usage === 'office' || usage === 'apartment') &&
-          side > 0
-        ) {
+        if (h > 9 && w > 6 && face % 3 !== 0 && (usage === 'office' || usage === 'apartment') && side > 0) {
           // Lift headhouse and a pair of louvred roof plant units.
           detail(0.08 * w, a.y + h + 0.75, -1.05, 2.3, 1.5, 1.9, wall)
           detail(0.08 * w, a.y + h + 1.55, -1.05, 2.51, 0.12, 2.08, metal)
@@ -241,20 +262,16 @@ export function dressWalls(
       for (let l = 0; l < levels; l++) {
         const floor = a.y + l * step
         if (blind && face % 2 === 0) continue
-        const shop =
-          !measured && l === 0 && w > 6 && (usage === 'shop' || kind === 1 || kind === 7) && close
+        const shop = !measured && l === 0 && w > 6 && (usage === 'shop' || kind === 1 || kind === 7) && close
         const winH =
-          step *
-          (blind ? 0.36 : shop ? 0.77 : [0.41, 0.72, 0.62, 0.32, 0.47, 0.67, 0.25, 0.64, 0.49][kind])
+          step * (blind ? 0.36 : shop ? 0.77 : [0.41, 0.72, 0.62, 0.32, 0.47, 0.67, 0.25, 0.64, 0.49][kind])
         const width = blind
           ? Math.min(0.78, w * 0.42)
           : bay * (shop ? 0.91 : [0.974, 0.84, 0.63, 0.48, 0.52, 0.66, 0.43, 0.42, 0.57][kind])
         const y = floor + step * (blind ? 0.62 : kind === 6 ? 0.67 : balcony ? 0.44 : 0.51)
-        if (!blind && near < 95 ** 2 && ribbon)
-          detail(0, y - winH * 0.5 - 0.075, 0.115, w, 0.12, 0.31, metal)
+        if (!blind && near < 95 ** 2 && ribbon) detail(0, y - winH * 0.5 - 0.075, 0.115, w, 0.12, 0.31, metal)
         for (let j = 0; j < count; j++) {
-          if (!measured && !blind && !ribbon && count >= 4 && j === face % count && kind % 2 === 0)
-            continue
+          if (!measured && !blind && !ribbon && count >= 4 && j === face % count && kind % 2 === 0) continue
           const col = profile?.[4].length === count ? profile[4][j] : undefined
           const u =
             col !== undefined
@@ -274,7 +291,29 @@ export function dressWalls(
           const tone = (seed + 17 * l + j * 3) % 7
           const pane = kind === 1 ? 0x395867 : tone === 6 ? 0xafa99b : glass[tone % glass.length]
           onWindow?.(i / 3)
-          detail(u, y, 0.035, width, winH, 0.108, pane, true)
+          if (glazing && near < 85 ** 2) {
+            const edge = (x: number) => mid.clone().setY(y).addScaledVector(axis, x)
+            glazing.add(
+              edge(u - width / 2),
+              edge(u + width / 2),
+              normal.clone().multiplyScalar(side),
+              winH,
+              shop
+                ? 'store'
+                : blind
+                  ? 'small'
+                  : balcony
+                    ? 'balcony'
+                    : ribbon || width > 2.7
+                      ? 'wide'
+                      : width < 0.93
+                        ? 'vertical'
+                        : 'pair',
+              draw,
+              metal === 0xede9dc ? 'f' : '-',
+              pane,
+            )
+          } else detail(u, y, 0.035, width, winH, 0.108, pane, true)
           if (!close) continue
           if (near < 40 ** 2 && !blind) {
             for (const sign of [-1, 1]) {
@@ -333,6 +372,13 @@ export function dressWalls(
       }
       break
     }
+  }
+  if (exterior) {
+    g.setAttribute('uv', uv)
+    g.setAttribute('finish', layer)
+    g.setAttribute('color', tint)
+    mesh.material = exterior
+    return
   }
   g.setAttribute('finish', finish)
   surface(mesh.material)
@@ -416,10 +462,7 @@ export function dressRoof(mesh: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>
     const decl = 'varying vec3 roofPosition;\n'
     s.vertexShader =
       decl +
-      s.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nroofPosition=position;',
-      )
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nroofPosition=position;')
     s.fragmentShader =
       decl +
       s.fragmentShader.replace(

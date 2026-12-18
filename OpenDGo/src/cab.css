@@ -576,3 +576,11 @@ body.driving aside #status:not(.error) {
     top: 18px;
   }
 }
+
+#settings .tools {
+  max-height: calc(100dvh - 94px);
+  overflow-y: auto;
+}
+#cab #direction {
+  font-weight: 700;
+}

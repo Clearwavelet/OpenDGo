@@ -205,3 +205,54 @@ for (const [data, profile] of [
   resume.restore(tour.snapshot())
   assert.equal(resume.tour, 'left')
 }
+
+import { returnService, returnFrame } from './Direction.ts'
+for (const [data, path] of [
+  [route, curve],
+  [coast, line],
+]) {
+  const end = data.stations.at(-1).m
+  const { stations, limits } = returnService(data.stations, data.limits)
+  assert.equal(stations[0].m, 0)
+  assert.equal(stations.at(-1).name, data.stations[0].name)
+  const inbound = new Service(stations, limits)
+  const outbound = new Service(data.stations, data.limits)
+  for (let m = 0.35; m < end; m += 7) assert.equal(inbound.lineSpeed(m), outbound.lineSpeed(end - m))
+  const base = (m) => {
+    const u = m / path.getLength(),
+      center = path.getPointAt(u),
+      forward = path.getTangentAt(u)
+    const right = forward
+      .clone()
+      .cross(new Vector3(0, 1, 0))
+      .normalize()
+    return {
+      center,
+      forward,
+      right,
+      at: (x, y) =>
+        center
+          .clone()
+          .addScaledVector(right, x)
+          .add(new Vector3(0, y, 0)),
+    }
+  }
+  const frame = returnFrame(base, end)
+  assert(frame(10).forward.dot(base(end - 10).forward) < -0.99)
+  assert(frame(20).right.dot(base(end - 20).right) < -0.99)
+  const profile = Array.from({ length: Math.ceil(end) + 1 }, (_, i) => frame(i).forward.y)
+  inbound.tour = 'cab'
+  inbound.startAt(0)
+  const seen = new Set()
+  for (let t = 0; t < 100000 && inbound.phase !== 'done'; t++) {
+    inbound.advance(0.05, (m) => profile[Math.round(m)] ?? 0)
+    assert.notEqual(inbound.phase, 'emergency', inbound.target.name)
+    if (['dwell', 'done'].includes(inbound.phase)) {
+      seen.add(inbound.next)
+      assert(Math.abs(inbound.remaining) <= 5)
+    }
+  }
+  assert.equal(inbound.phase, 'done')
+  assert.equal(seen.size, stations.length - 1)
+  console.log(data.id, 'return completed', inbound.target.name)
+}
