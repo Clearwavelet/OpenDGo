@@ -19,7 +19,7 @@ type Span = [number, number]
 type House = [number, number, number, number[], boolean]
 type Context = {
   fleet: Fleet
-  car?: () => T.Group
+  car?: (destination: string, index: number) => T.Group
   frame: (m: number) => Pose
   length: number
   manifest: { stations: Stop[] }
@@ -1262,6 +1262,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
       ),
     ),
   )
+  let template: T.Group[] | undefined
   const meets = car
     ? branches
         .filter((b) => b[3] === 'loop')
@@ -1269,7 +1270,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
           const stop = stations.find((s) => s.m > a && s.m < b)!
           // Keep the rear of the reverse consist inside the parallel section.
           stop.reverseM = reverseMarker(a, b, stop.m, 50.4)
-          const trains = Array.from({ length: 4 }, () => car())
+          const trains = Array.from({ length: 4 }, () => new T.Group())
           scene.add(...trains)
           return (m: number, op?: Operation) => {
             const wait = op && op.target > a && op.target < b ? op.dwell : 0
@@ -1281,11 +1282,16 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
             trains.forEach((car, i) => {
               car.visible = active && Math.abs(stop.m - m) < 500
               if (!car.visible) return
+              template ??= Array.from({ length: 4 }, (_, j) =>
+                car(sign > 0 ? stations[0].name : stations.at(-1)!.name, j),
+              )
+              if (!car.children.length) car.add(template[i].clone())
               const p = head + sign * i * 12.6
               const side = (v: number) =>
                 x * T.MathUtils.smoothstep(Math.min(v - a, b - v), 0, Math.abs(x) > 5 ? 44 : 32)
               car.position.copy(offset(p, side(p), 0.93))
               car.lookAt(offset(p - 3 * sign, side(p - 3 * sign), 0.93))
+              if (i === 3) car.rotateY(Math.PI)
             })
             return active ? head : undefined
           }

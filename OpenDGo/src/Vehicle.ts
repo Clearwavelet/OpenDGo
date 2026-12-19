@@ -3,34 +3,65 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { localCar } from '../../vehicles/enoden'
 import { consist } from '../../vehicles/odakyu'
 import type { Frame } from './Route'
-export async function loadVehicle(scene: T.Scene, frame: Frame, length: number, id: string) {
+export async function loadVehicle(
+  scene: T.Scene,
+  frame: Frame,
+  length: number,
+  id: string,
+  destination: string,
+) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw Error('车辆 ID 无效')
   const built = id === '5000' || id === '3000'
   const cars =
     id === 'enoden'
-      ? [localCar(), localCar(), localCar(), localCar()]
+      ? Array.from({ length: 4 }, (_, i) => localCar(destination, i))
       : built
-        ? consist(id)
+        ? consist(id, destination)
         : [(await new GLTFLoader().loadAsync('./vehicles/' + id + '/model.glb')).scene]
   scene.add(...cars)
+  const interior = new T.Scene()
+  interior.add(new T.HemisphereLight(0xfff6e3, 0xb6c2ce, 1.38))
+  interior.environment = scene.environment
+  interior.environmentIntensity = 0.21
+  const rooms = cars.map((c) => c.getObjectByName('saloon'))
   const at = (m: number, x = 0, y = 0) => {
     const s = Math.max(0, Math.min(m, length)),
       f = frame(s)
     return f.at(x, y + 0.93).addScaledVector(f.forward, m - s)
   }
-  return (d: number, exterior: boolean, camera: T.Camera, traffic=false) => {
+  return (d: number, exterior: boolean, camera: T.Camera, traffic = false, seat = 0) => {
+    const layer = seat && rooms[0] ? interior : scene
+    if (cars[0].parent !== layer) layer.add(cars[0])
     cars.forEach((car, i) => {
       const m = d - (id === 'enoden' ? 6.3 + i * 12.6 : built ? 10 + i * 20 : 0)
-      car.visible = exterior && (!traffic || m<=length) && (i === 0 || m >= 0)
+      car.visible =
+        (exterior || (seat !== 0 && i === 0 && !!rooms[i])) &&
+        (!traffic || m <= length) &&
+        (i === 0 || m >= 0)
       if (!car.visible) return
       car.position.copy(at(m))
       car.lookAt(at(m + 3))
+      if (rooms[i]) rooms[i]!.visible = !traffic || camera.position.distanceToSquared(car.position) < 120 ** 2
+      if (i === 0 && seat && rooms[i]) {
+        const local = id === 'enoden',
+          floor = local ? 0.26 : 1.19
+        const view = (x: number, y: number, z: number) => car.localToWorld(new T.Vector3(x, y + floor, z))
+        if (seat === 2) {
+          camera.position.copy(view(-0.22, 1.49, local ? 3.84 : 7.18))
+          camera.lookAt(view(0.24, 1.03, -2))
+        } else {
+          const z = local ? 1.08 : 3.94
+          camera.position.copy(view(-seat * 0.81, 1.32, z))
+          camera.lookAt(view(-seat * 3.1, 1.14, z + 0.29))
+        }
+      }
       if (i && i === cars.length - 1) car.rotateY(Math.PI)
     })
     if (exterior && !traffic) {
-      camera.position.copy(at(d + 13, 2.1, 3.14))
-      camera.lookAt(at(d - 1.5, 0, 1.87))
+      camera.position.copy(at(d + 5.8, 1.72, 2.26))
+      camera.lookAt(at(d - 0.55, 0, 1.93))
     }
+    return layer === interior ? interior : undefined
   }
 }
 export function stopSignal(scene: T.Scene) {

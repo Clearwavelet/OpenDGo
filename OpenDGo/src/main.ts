@@ -1,3 +1,4 @@
+import { cockpit } from '../../vehicles/Cockpit'
 import { dispatch } from './Dispatch'
 import { schedule } from './Schedule'
 import { departure } from './Departure'
@@ -103,11 +104,15 @@ async function start() {
   const stations = schedule(service.stations, kind)
   const pov = returning ? undefined : manifest.pov
   const vehicleId = new URLSearchParams(location.search).get('vehicle') ?? manifest.vehicle ?? '5000'
-  const vehicle = await loadVehicle(scene, frame, length, vehicleId)
+  const destination =
+    (vehicleId === 'enoden' ? '' : kind === 'express' ? '急行  ' : '各停  ') + stations.at(-1)!.name
+  const vehicle = await loadVehicle(scene, frame, length, vehicleId, destination)
   progress(4, '准备行车环境')
   const game = new Service(stations, service.limits)
   const leadCar =
-    manifest.id === 'odakyu' && !query.has('survey') ? await loadVehicle(scene, frame, length, '3000') : null
+    manifest.id === 'odakyu' && !query.has('survey')
+      ? await loadVehicle(scene, frame, length, '3000', destination)
+      : null
   if (leadCar) game.lead = dispatch(stations, service.limits)
   const signal = stopSignal(scene)
   const icon = document.createElement('canvas')
@@ -153,7 +158,8 @@ async function start() {
     return { bar, delta }
   })
   let guideTarget = -1
-  let exterior = false
+  let exterior = false,
+    passenger = false
   const sunDirection = new T.Vector3(...(lighting?.sun ?? [-0.73, 1.14, -0.52])).normalize()
   const sunset = query.get('light') === 'sunset',
     weather = query.get('weather')
@@ -288,7 +294,7 @@ async function start() {
     paused = false
   }
   function chooseView(seat: TourView) {
-    exterior = false
+    exterior = passenger = false
     if (seat === 'manual' && game.tour !== 'manual' && game.train.notch > 0) game.set(0)
     game.tour = seat
   }
@@ -296,12 +302,38 @@ async function start() {
     game,
     vehicleId,
     () => {
+      passenger = false
       exterior = !exterior
     },
     toggle,
     () => el('restart').click(),
     chooseView,
   )
+  const drawCab = cockpit(vehicleId, weather === 'rain', sunset)
+  let cabOn = query.get('cockpit') !== 'off'
+  const cabButton = el('cockpit')
+  function setCab(on: boolean) {
+    cabOn = on
+    cabButton.textContent = on ? '展望 C' : '驾驶室 C'
+    const url = new URL(location.href)
+    url.searchParams.set('cockpit', on ? 'on' : 'off')
+    history.replaceState(null, '', url)
+  }
+  setCab(cabOn)
+  cabButton.onclick = () => {
+    const windowSeat = game.tour === 'left' || game.tour === 'right'
+    const fromRoom = passenger || exterior || windowSeat
+    if (windowSeat) chooseView('cab')
+    exterior = passenger = false
+    setCab(fromRoom || !cabOn)
+  }
+  const roomButton = el('saloon')
+  roomButton.hidden = !['5000', '3000', 'enoden'].includes(vehicleId)
+  roomButton.onclick = () => {
+    passenger = !passenger
+    exterior = false
+    el('settings').removeAttribute('open')
+  }
   const credit = el('credit') as HTMLAnchorElement
   credit.textContent = manifest.credit ?? ''
   credit.hidden = !manifest.credit
@@ -341,7 +373,7 @@ async function start() {
     (kind === 'local' ? '' : kind + '_') + manifest.id + '_' + vehicleId + (returning ? '_return' : ''),
     (pause) => {
       paused = pause
-      exterior = false
+      exterior = passenger = false
       d = game.train.distance
     },
   )
@@ -378,7 +410,9 @@ async function start() {
       chooseView('manual')
       game.set(-9)
     }
-    if (e.code === 'KeyV') exterior = !exterior
+    if (e.code === 'KeyC') cabButton.click()
+    if (e.code === 'KeyV') el('view').click()
+    if (e.code === 'KeyI' && !roomButton.hidden) roomButton.click()
     if (e.code === 'Escape') toggle()
     if (e.code === 'Enter' && game.phase === 'emergency') {
       e.preventDefault()
@@ -461,8 +495,22 @@ async function start() {
         cover,
       )
     }
-    const side = !inspecting && !exterior ? (game.tour === 'left' ? -1 : game.tour === 'right' ? 1 : 0) : 0
-    const fov = side ? 62 : inspecting ? (pov?.verticalFov ?? 53) : 53
+    const inRoom = passenger && !inspecting
+    const roomLabel = inRoom ? '返回 I' : '客室 I'
+    if (roomButton.textContent !== roomLabel) roomButton.textContent = roomLabel
+    const side =
+      !inRoom && !inspecting && !exterior ? (game.tour === 'left' ? -1 : game.tour === 'right' ? 1 : 0) : 0
+    const inside = !inRoom && cabOn && !inspecting && !exterior && !side
+    const pitch = T.MathUtils.degToRad(10)
+    const fov = inRoom
+      ? 72
+      : inside
+        ? Math.max(65, T.MathUtils.radToDeg(2 * Math.atan(0.79 / camera.aspect)))
+        : side
+          ? 62
+          : inspecting
+            ? (pov?.verticalFov ?? 53)
+            : 53
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -499,6 +547,12 @@ async function start() {
         .addScaledVector(heading, 30)
         .add(new T.Vector3(0, reverse && pov?.pitch != null ? 30 * Math.tan(pov.pitch) : -0.92, 0)),
     )
+    if (inside) {
+      camera.position.addScaledVector(frame(m).right, vehicleId === 'enoden' ? -0.48 : -0.61)
+      camera.position.addScaledVector(frame(m).forward, -1.32)
+      camera.lookAt(camera.position.clone().add(heading))
+      camera.rotateX(-pitch)
+    }
     if (!reverse) {
       const shake = Math.min(1, game.train.speed / 80) * 0.003
       camera.position.y += shake * (Math.sin((2 * Math.PI * d) / 1.25) + 0.45 * Math.sin(d * 11))
@@ -516,10 +570,10 @@ async function start() {
           .addScaledVector(T.Object3D.DEFAULT_UP, -0.85),
       )
     }
-    vehicle(d, !inspecting && exterior, camera)
+    const cabinLayer = vehicle(d, !inspecting && exterior, camera, false, inRoom ? 2 : side)
     camera.updateMatrixWorld()
     const guideVisible =
-      !inspecting && game.tour === 'manual' && game.remaining <= 300 && game.remaining >= -30
+      !inRoom && !inspecting && game.tour === 'manual' && game.remaining <= 300 && game.remaining >= -30
     marker.visible = guideVisible && !exterior && game.remaining > 0
     for (const { bar, delta } of guides) {
       bar.visible = guideVisible
@@ -579,7 +633,9 @@ async function start() {
         : String(speed)
     el('pause').textContent = d >= length ? '再出发' : paused ? '继续' : '暂停'
     rain?.(camera.position, game.time, openSky)
-    renderCab(scene, dt)
+    renderCab(scene, dt, cabinLayer, inside && weather === 'rain' ? game.time : -1, pitch)
+    hud.root.classList.toggle('inside', inside)
+    if (inside) drawCab(renderer, game, camera, pitch, openSky)
     if (firstFrame) {
       firstFrame = false
       progress(6, '准备就绪')

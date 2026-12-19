@@ -1720,10 +1720,11 @@ var authored = (function(exports, three) {
 		scene.background = sky;
 		scene.backgroundBlurriness = .012;
 		const gates = crossings.flatMap((m) => [-1, 1].map((side) => gate(scene, offset, m, side, side * 3.18, 3, .87, (k) => offset(m - 3 * side - .17, side * 2.45 + k * .19, 2.63))));
+		let template;
 		const meets = car ? branches.filter((b) => b[3] === "loop").map(([a, b, x]) => {
 			const stop = stations.find((s) => s.m > a && s.m < b);
 			stop.reverseM = reverseMarker(a, b, stop.m, 50.4);
-			const trains = Array.from({ length: 4 }, () => car());
+			const trains = Array.from({ length: 4 }, () => new three.Group());
 			scene.add(...trains);
 			return (m, op) => {
 				const wait = op && op.target > a && op.target < b ? op.dwell : 0;
@@ -1734,10 +1735,13 @@ var authored = (function(exports, three) {
 				trains.forEach((car, i) => {
 					car.visible = active && Math.abs(stop.m - m) < 500;
 					if (!car.visible) return;
+					template ??= Array.from({ length: 4 }, (_, j) => car(sign > 0 ? stations[0].name : stations.at(-1).name, j));
+					if (!car.children.length) car.add(template[i].clone());
 					const p = head + sign * i * 12.6;
 					const side = (v) => x * three.MathUtils.smoothstep(Math.min(v - a, b - v), 0, Math.abs(x) > 5 ? 44 : 32);
 					car.position.copy(offset(p, side(p), .93));
 					car.lookAt(offset(p - 3 * sign, side(p - 3 * sign), .93));
+					if (i === 3) car.rotateY(Math.PI);
 				});
 				return active ? head : void 0;
 			};

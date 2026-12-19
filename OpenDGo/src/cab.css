@@ -568,3 +568,12 @@ body.driving aside #status:not(.error) {
 @media (min-width: 601px) and (max-width: 650px) {
   #cab .lever { width: 260px }
 }
+#cab.inside .gauges {display:none}
+#cab.inside #tourBar {bottom:auto;top:3vh;opacity:.8}
+#cab.inside .lever {bottom:38vh;right:12px;transform:scale(.78);transform-origin:right bottom}
+#cab.inside .arrival {bottom:calc(38vh + 128px)}
+#cab.inside .tools {max-height:76vh;overflow:auto}
+@media(max-aspect-ratio: 6/5){
+ #cab.inside .lever {bottom:16vw}
+ #cab.inside .arrival {bottom:calc(16vw + 132px)}
+}
