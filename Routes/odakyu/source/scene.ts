@@ -8,7 +8,8 @@ import index from './data/streets.json'
 import { streetDetails } from './data/streetDetails'
 import * as T from 'three'
 import { buildTrack, reviewOffset, frame, length, legacyLength, distance, plan } from './track/TrackBuilder'
-import { buildNearScene } from './track/NearScene'
+import { gate, type Operation } from '../../../route-sdk/railway/Crossing'
+import { buildNearScene, crossings } from './track/NearScene'
 import { createEnvironment, texture } from './world/Environment'
 import { corridor } from '../../../route-sdk/railway/Corridor'
 import { ground, shield } from './data/extension'
@@ -60,8 +61,30 @@ export function mount(scene: T.Scene, { fleet, data }: { fleet: Fleet; data?: un
       return row[x <= -60 ? 1 : x <= -30 ? 2 : x < -10 ? 3 : x < 10 ? 4 : x < 30 ? 5 : x < 60 ? 6 : 7] - 36
     },
   })
+  const gates = crossings.flatMap((m) =>
+    [-1, 1].map((side) => {
+      const x = m < 1000 ? (side < 0 ? (m === 578 ? -8 : -4) : 8) : side < 0 ? -3.4 : 7.6
+      const f = frame(m)
+      const lamps = city.children.filter(
+        (o) => o.userData.crossing && o.position.distanceTo(f.at(x, 3.85)) < 10,
+      )
+      const phases = lamps.map((o) => Number(o.position.clone().sub(f.at(x, 3.85)).dot(f.right) > 0))
+      return gate(
+        scene,
+        (s, x, y) => frame(s).at(x, y),
+        m,
+        side,
+        x,
+        m === 578 ? 9 : 3.7,
+        1.93,
+        undefined,
+        (phase) => lamps.forEach((lamp, i) => (lamp.children[1].visible = phase === phases[i])),
+      )
+    }),
+  )
   return Object.assign(
-    (s: number) => {
+    (s: number, op?: Operation) => {
+      for (const updateGate of gates) updateGate(s, op)
       rails.visible = city.visible = s < legacyLength + 700
       updateLandmarks(s)
       plants(s)

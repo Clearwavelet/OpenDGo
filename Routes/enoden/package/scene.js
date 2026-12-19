@@ -25,6 +25,44 @@ var authored = (function(exports, three) {
 		enumerable: true
 	}) : target, mod));
 	three = __toESM(three, 1);
+	// route-sdk/railway/Crossing.ts
+	function gate(scene, offset, m, side, x, half, h, lens, flash) {
+		const base = new three.Group(), arm = new three.Group();
+		const z = m - side * half;
+		base.position.copy(offset(z, x, h));
+		const dir = offset(m, x, h).sub(base.position).setY(0).normalize();
+		base.quaternion.setFromUnitVectors(new three.Vector3(0, 0, 1), dir);
+		const count = Math.ceil(half * 4), step = 2 * half / count;
+		const stripes = new three.InstancedMesh(new three.BoxGeometry(.09, .1, step + .001), new three.MeshStandardMaterial(), count);
+		for (let i = 0; i < count; i++) {
+			stripes.setMatrixAt(i, new three.Matrix4().makeTranslation(0, 0, (i + .5) * step));
+			stripes.setColorAt(i, new three.Color(i % 2 ? 2303013 : 0xffcc22));
+		}
+		arm.add(stripes);
+		const post = new three.Mesh(new three.BoxGeometry(.26, 1.1, .34), new three.MeshStandardMaterial({ color: 0xda9b24 }));
+		post.position.y = -.4;
+		base.add(arm, post);
+		const lamps = lens ? [-1, 1].map((k) => {
+			const lamp = new three.Mesh(new three.SphereGeometry(.115, 10, 6), new three.MeshBasicMaterial());
+			lamp.position.copy(lens(k)).sub(base.position).applyQuaternion(base.quaternion.clone().invert());
+			base.add(lamp);
+			return lamp;
+		}) : [];
+		scene.add(base);
+		return (s, op, opposing) => {
+			base.visible = Math.abs(m - s) < 420;
+			if (!base.visible) return;
+			const sign = op?.sign ?? 1;
+			const close = (distance, length) => Math.min(three.MathUtils.smoothstep(distance, -length - 42, -length - 10), 1 - three.MathUtils.smoothstep(distance, 145, 220));
+			const down = Math.max(close((m - s) * sign, op?.size ?? 50), close((m - (op?.lead ?? 1e400)) * sign, 160), opposing == null ? 0 : close((opposing - m) * sign, 52));
+			arm.rotation.x = -1.46 * (1 - down);
+			flash?.(down > 0 ? Math.floor((op?.time ?? 0) * 2.5) % 2 : -1);
+			lamps.forEach((l, i) => l.material.color.setHex(down > 0 && Math.floor((op?.time ?? 0) * 2.5) % 2 === i ? 0xff2414 : 4396049));
+		};
+	}
+	function reverseMarker(start, end, stop, size) {
+		return Math.min(end - size - 32, Math.max(start + 32, stop - size));
+	}
 	// route-sdk/railway/SectionQueue.ts
 	function sectionQueue(build, install) {
 		const jobs = /* @__PURE__ */ new Map();
@@ -317,7 +355,7 @@ var authored = (function(exports, three) {
 	};
 	// route-sdk/railway/Facade.ts
 	const finishes = "pstcwm";
-	function facadeMaterial(atlas) {
+	function facadeMaterial(atlas, boxFinish) {
 		const mat = new three.MeshStandardMaterial({
 			vertexColors: true,
 			side: three.DoubleSide,
@@ -327,9 +365,23 @@ var authored = (function(exports, three) {
 		atlas.colorSpace = three.NoColorSpace;
 		atlas.wrapS = atlas.wrapT = three.ClampToEdgeWrapping;
 		mat.normalMap = atlas;
+		if (boxFinish) {
+			mat.vertexColors = false;
+			mat.name = "Facade " + boxFinish;
+		}
+		mat.customProgramCacheKey = () => "facade-" + (boxFinish ?? "mesh");
 		mat.onBeforeCompile = (s) => {
 			s.vertexShader = "attribute vec2 finish; varying vec2 vFinish;\n" + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       vFinish=finish;`);
+			if (boxFinish) s.vertexShader = s.vertexShader.replace("attribute vec2 finish;", "").replace("vFinish=finish;", `vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 extent=abs(normal.y)>.5?span.xz:abs(normal.x)>.5?span.zy:span.xy;
+        vNormalMapUv=uv*extent;
+        vFinish=vec2(${{
+				plaster: 0,
+				tile: 2,
+				concrete: 3,
+				metal: 5
+			}[boxFinish]}.0,fract(dot(instanceMatrix[3].xz,vec2(.037,.019))));`);
 			s.fragmentShader = "varying vec2 vFinish;\n" + s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
         float kind=floor(vFinish.x+.5);
         float seed=vFinish.y;
@@ -1305,12 +1357,7 @@ var authored = (function(exports, three) {
 					const x = side * 2.45 + k, z = m - 3 * side;
 					box(z, x, 2.63, .35, .36, .28, dark);
 					box(z - .18, x, 2.82, .34, .053, .28, dark);
-					const lamp = new three.Mesh(new three.CircleGeometry(.126, 20), new three.MeshBasicMaterial({ color: k < 0 ? 0xff3021 : 6362904 }));
-					lamp.position.copy(offset(z - .15, x, 2.63));
-					lamp.lookAt(offset(z - 4, x, 2.63));
-					group.add(lamp);
 				}
-				for (let j = 0; j < 12; j++) box(m - 2.75 + j * .5, side * 3.18, .87, .07, .09, .5, j % 2 ? dark : yellow);
 			}
 			for (const s of stations) {
 				if (s.signalOnly || s.m < start || s.m >= end) continue;
@@ -1672,22 +1719,27 @@ var authored = (function(exports, three) {
 		}
 		scene.background = sky;
 		scene.backgroundBlurriness = .012;
+		const gates = crossings.flatMap((m) => [-1, 1].map((side) => gate(scene, offset, m, side, side * 3.18, 3, .87, (k) => offset(m - 3 * side - .17, side * 2.45 + k * .19, 2.63))));
 		const meets = car ? branches.filter((b) => b[3] === "loop").map(([a, b, x]) => {
 			const stop = stations.find((s) => s.m > a && s.m < b);
+			stop.reverseM = reverseMarker(a, b, stop.m, 50.4);
 			const trains = Array.from({ length: 4 }, () => car());
 			scene.add(...trains);
 			return (m, op) => {
-				const passage = stop.signalOnly;
-				const wait = op?.target === stop.m ? op.dwell : 0;
-				const progress = passage ? three.MathUtils.smoothstep(16.5 - wait, 0, 15) : 0;
+				const wait = op && op.target > a && op.target < b ? op.dwell : 0;
+				const sign = op?.sign ?? 1;
+				const duration = Math.min(stop.dwell ?? 20, 32);
+				const active = wait > 0 && wait <= duration;
+				const head = (sign > 0 ? b : a) + sign * (64 - (1 - wait / duration) * (b - a + 160));
 				trains.forEach((car, i) => {
-					car.visible = Math.abs(stop.m - m) < 500 && (!passage || wait < 18 && wait > 1);
+					car.visible = active && Math.abs(stop.m - m) < 500;
 					if (!car.visible) return;
-					const p = passage ? b + 13 - progress * (b - a + 85) + i * 12.6 : stop.m - 48 + i * 12.6;
+					const p = head + sign * i * 12.6;
 					const side = (v) => x * three.MathUtils.smoothstep(Math.min(v - a, b - v), 0, Math.abs(x) > 5 ? 44 : 32);
 					car.position.copy(offset(p, side(p), .93));
-					car.lookAt(offset(p - 3, side(p - 3), .93));
+					car.lookAt(offset(p - 3 * sign, side(p - 3 * sign), .93));
 				});
+				return active ? head : void 0;
 			};
 		}) : [];
 		const queue = sectionQueue(section, (k, group) => cache.set(k, group));
@@ -1703,7 +1755,9 @@ var authored = (function(exports, three) {
 					horizon.position.copy(eye).lerp(dest, scale);
 				}
 			}
-			meets.forEach((fn) => fn(distance, op));
+			let opposing;
+			for (const fn of meets) opposing = fn(distance, op) ?? opposing;
+			for (const update of gates) update(distance, op, opposing);
 			const id = Math.floor(distance / width);
 			if (previous !== id) {
 				previous = id;

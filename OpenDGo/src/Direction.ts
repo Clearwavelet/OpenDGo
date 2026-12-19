@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { Frame } from './Route'
 
-type Stop = { m: number; due?: number; dwell?: number }
+type Stop = { m: number; reverseM?:number; due?: number; dwell?: number }
 export function returnService<S extends Stop>(source: S[], limits: number[][]) {
   const last = source.at(-1)!
   const end = last.m
@@ -10,7 +10,7 @@ export function returnService<S extends Stop>(source: S[], limits: number[][]) {
     .reverse()
     .map((s, i) => ({
       ...s,
-      m: end - s.m,
+      m: end - (s.reverseM??s.m),
       // A departure in the outward schedule becomes an arrival on return.
       due: i === 0 ? 0 : last.due != null && s.due != null ? last.due - s.due - (s.dwell ?? 0) : undefined,
     }))

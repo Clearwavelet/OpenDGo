@@ -18479,6 +18479,7 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			const dir = f.forward.clone().setY(0).normalize();
 			obj.position.copy(f.at(x, y)).addScaledVector(dir, z);
 			obj.lookAt(obj.position.clone().addScaledVector(dir, face));
+			if (aspect === "cross") obj.userData.crossing = true;
 			scene.add(obj);
 		};
 	}
@@ -18962,7 +18963,6 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 					}
 					box(0xd6ad42, x, 1.57, z, .62, 1.14, .57);
 				}
-				for (let i = 0; i < 22; i++) box(i % 2 ? dark : 0xffd442, x, 1.93, (i - 10.5) * half / 11, .11, .12, half / 11 + .002);
 			}
 		}
 		set(738);
@@ -20802,6 +20802,41 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 			group.add(mesh);
 		}
 		return group;
+	}
+	// route-sdk/railway/Crossing.ts
+	function gate(scene, offset, m, side, x, half, h, lens, flash) {
+		const base = new three.Group(), arm = new three.Group();
+		const z = m - side * half;
+		base.position.copy(offset(z, x, h));
+		const dir = offset(m, x, h).sub(base.position).setY(0).normalize();
+		base.quaternion.setFromUnitVectors(new three.Vector3(0, 0, 1), dir);
+		const count = Math.ceil(half * 4), step = 2 * half / count;
+		const stripes = new three.InstancedMesh(new three.BoxGeometry(.09, .1, step + .001), new three.MeshStandardMaterial(), count);
+		for (let i = 0; i < count; i++) {
+			stripes.setMatrixAt(i, new three.Matrix4().makeTranslation(0, 0, (i + .5) * step));
+			stripes.setColorAt(i, new three.Color(i % 2 ? 2303013 : 0xffcc22));
+		}
+		arm.add(stripes);
+		const post = new three.Mesh(new three.BoxGeometry(.26, 1.1, .34), new three.MeshStandardMaterial({ color: 0xda9b24 }));
+		post.position.y = -.4;
+		base.add(arm, post);
+		const lamps = lens ? [-1, 1].map((k) => {
+			const lamp = new three.Mesh(new three.SphereGeometry(.115, 10, 6), new three.MeshBasicMaterial());
+			lamp.position.copy(lens(k)).sub(base.position).applyQuaternion(base.quaternion.clone().invert());
+			base.add(lamp);
+			return lamp;
+		}) : [];
+		scene.add(base);
+		return (s, op, opposing) => {
+			base.visible = Math.abs(m - s) < 420;
+			if (!base.visible) return;
+			const sign = op?.sign ?? 1;
+			const close = (distance, length) => Math.min(three.MathUtils.smoothstep(distance, -length - 42, -length - 10), 1 - three.MathUtils.smoothstep(distance, 145, 220));
+			const down = Math.max(close((m - s) * sign, op?.size ?? 50), close((m - (op?.lead ?? 1e400)) * sign, 160), opposing == null ? 0 : close((opposing - m) * sign, 52));
+			arm.rotation.x = -1.46 * (1 - down);
+			flash?.(down > 0 ? Math.floor((op?.time ?? 0) * 2.5) % 2 : -1);
+			lamps.forEach((l, i) => l.material.color.setHex(down > 0 && Math.floor((op?.time ?? 0) * 2.5) % 2 === i ? 0xff2414 : 4396049));
+		};
 	}
 	// Routes/odakyu/source/data/planting.json
 	var planting_default = [
@@ -24007,49 +24042,11 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 		t.anisotropy = 4;
 		return t;
 	}
-	const sunDirection = new three.Vector3(-.73, 1.14, -.52).normalize();
-	function skyDome(scene) {
-		const panorama = texture("sky.jpg");
-		panorama.mapping = three.EquirectangularReflectionMapping;
-		scene.environment = panorama;
-		scene.environmentIntensity = .52;
-		panorama.wrapT = three.ClampToEdgeWrapping;
-		const mat = new three.ShaderMaterial({
-			side: three.BackSide,
-			depthWrite: false,
-			uniforms: {
-				panorama: { value: panorama },
-				sunDir: { value: sunDirection }
-			},
-			vertexShader: `varying vec3 ray;
-   void main(){
-    ray=position;
-    vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
-    gl_Position=p.xyww;
-   }`,
-			fragmentShader: `uniform sampler2D panorama;uniform vec3 sunDir;varying vec3 ray;
-  void main(){
-   vec3 d=normalize(ray);
-   float u=.603+(atan(d.z,d.x)-atan(sunDir.z,sunDir.x))/6.2831853;
-   float v=asin(clamp(d.y,-1.,1.))/3.14159265;
-   vec3 sky=texture2D(panorama,vec2(u,.535+max(v,0.)*1.26)).rgb;
-   sky=mix(vec3(dot(sky,vec3(.2126,.7152,.0722))),sky,1.44);
-   sky*=vec3(.79,1.03,1.28);
-   float cosine=max(dot(d,sunDir),0.);
-   sky=max(sky,vec3(.035));sky+=vec3(1.,.89,.7)*(.18*pow(cosine,12.)+.46*pow(cosine,170.));
-   gl_FragColor=vec4(mix(vec3(.69,.78,.86),sky,smoothstep(-.045,.112,d.y)),1.);
-   #include <colorspace_fragment>
-  }`
-		});
-		const mesh = new three.Mesh(new three.SphereGeometry(1, 40, 20), mat);
-		mesh.frustumCulled = false;
-		mesh.renderOrder = 10;
-		return mesh;
-	}
 	const up$1 = new three.Vector3(0, 1, 0);
 	const tau = 2 * Math.PI;
 	function createEnvironment(scene, leaves = texture("foliage.webp")) {
-		scene.add(skyDome(scene));
+		scene.environment = texture("sky.jpg");
+		scene.environment.mapping = three.EquirectangularReflectionMapping;
 		let seed = 8731;
 		const random = () => (seed = seed * 16807 % 0x7fffffff) / 0x7fffffff;
 		const range = (a, b) => a + (b - a) * random();
@@ -25172,7 +25169,15 @@ var authored = (function(exports, three, three_addons_utils_BufferGeometryUtils_
 				return ground_default[Math.min(ground_default.length - 1, Math.round(s / 20))][x <= -60 ? 1 : x <= -30 ? 2 : x < -10 ? 3 : x < 10 ? 4 : x < 30 ? 5 : x < 60 ? 6 : 7] - 36;
 			}
 		});
-		return Object.assign((s) => {
+		const gates = crossings.flatMap((m) => [-1, 1].map((side) => {
+			const x = m < 1e3 ? side < 0 ? m === 578 ? -8 : -4 : 8 : side < 0 ? -3.4 : 7.6;
+			const f = frame(m);
+			const lamps = city.children.filter((o) => o.userData.crossing && o.position.distanceTo(f.at(x, 3.85)) < 10);
+			const phases = lamps.map((o) => Number(o.position.clone().sub(f.at(x, 3.85)).dot(f.right) > 0));
+			return gate(scene, (s, x, y) => frame(s).at(x, y), m, side, x, m === 578 ? 9 : 3.7, 1.93, void 0, (phase) => lamps.forEach((lamp, i) => lamp.children[1].visible = phase === phases[i]));
+		}));
+		return Object.assign((s, op) => {
+			for (const updateGate of gates) updateGate(s, op);
 			rails.visible = city.visible = s < legacyLength + 700;
 			updateLandmarks(s);
 			plants(s);

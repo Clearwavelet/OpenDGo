@@ -94,6 +94,7 @@ export function signalBuilder(scene: T.Group) {
     const dir = f.forward.clone().setY(0).normalize()
     obj.position.copy(f.at(x, y)).addScaledVector(dir, z)
     obj.lookAt(obj.position.clone().addScaledVector(dir, face))
+    if(aspect==='cross')obj.userData.crossing=true
     scene.add(obj)
   }
 }

@@ -114,9 +114,9 @@ export class CabHUD {
   ) {
     const root = this.root
     root.id = 'cab'
-    root.innerHTML = `<button id="resume" hidden>已暂停 · 点击继续 / Esc</button><div class="gauges"><div class="speedFace">${dial('km', 160, '#006597')}<div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit" title="当前限速"></strong></div></div>${dial('bc', 400, '#9a4905')}<div id="grade"></div></div>
+    root.innerHTML = `<button id="resume" hidden>已暂停 · 点击继续 / Esc</button><div class="gauges"><div class="speedFace">${dial('km', 160, '#006597')}<div class="aspects"><span id="lamp"></span><span id="aspect"></span><strong id="limit" title="当前限速"></strong></div></div>${dial('bc', 400, '#9a4905')}<div id="grade"><span id="slope"></span><span id="ats"></span><span id="points"></span></div></div>
  <div class="arrival"><div id="station"></div><div id="remaining"></div><div id="ruler"><i></i></div><div id="times"></div><div id="notice"></div></div>
- <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><select id="routes" aria-label="切换线路" title="切换线路" hidden></select><select id="tourMode" aria-label="游戏模式和视角"><option value="manual">手动驾驶</option><option value="cab">游览模式 · 驾驶员视角</option><option value="left">游览模式 · 左侧车窗</option><option value="right">游览模式 · 右侧车窗</option></select><select id="direction" aria-label="运行方向（切换后重新发车）" title="切换方向将重新发车，请先保存当前进度"></select><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><label for="origin">发车站</label><select id="origin"></select><button id="begin">从此站出发</button><button id="save">保存进度</button><button id="load">读取存档</button><output id="saveStatus" aria-live="polite"></output><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="sound" aria-pressed="true">音效 · 开</button><button id="horn">鸣笛 Space</button><a id="credit" target="_blank" rel="noopener noreferrer" hidden></a></div></details>
+ <details id="settings"><summary aria-label="驾驶设置"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M10 2h4l.55 2.4 1.05.44 2.1-1.3 2.76 2.76-1.3 2.1.44 1.05L22 10v4l-2.4.55-.44 1.05 1.3 2.1-2.76 2.76-2.1-1.3-1.05.44L14 22h-4l-.55-2.4-1.05-.44-2.1 1.3-2.76-2.76 1.3-2.1-.44-1.05L2 14v-4l2.4-.55.44-1.05-1.3-2.1L6.3 3.54l2.1 1.3 1.05-.44ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg></summary><div class="tools"><button id="home">返回行程选择</button><select id="routes" aria-label="切换线路" title="切换线路" hidden></select><select id="tourMode" aria-label="游戏模式和视角"><option value="manual">手动驾驶</option><option value="cab">游览模式 · 驾驶员视角</option><option value="left">游览模式 · 左侧车窗</option><option value="right">游览模式 · 右侧车窗</option></select><select id="direction" aria-label="运行方向（切换后重新发车）" title="切换方向将重新发车，请先保存当前进度"></select><select id="fleet"><option value="5000">小田急 5000形</option><option value="3000">小田急 3000形</option></select><label for="origin">发车站</label><select id="origin"></select><button id="begin">从此站出发</button><button id="save">保存进度</button><button id="load">读取存档</button><output id="saveStatus" aria-live="polite"></output><button id="mode" title="双柄模式下 W/S 控制牵引，上下键缓解或加深制动">单柄</button><button id="view">外观 V</button><button id="hold">暂停 Esc</button><button id="reset">重开</button><button id="sound" aria-pressed="true">音效 · 开</button><button id="horn">鸣笛 Space</button><a id="credit" target="_blank" rel="noopener noreferrer" hidden></a></div></details>
  <div id="tourBar" hidden><span id="tourStatus"></span><div class="seats"><button data-seat="left">左窗</button><button data-seat="cab">驾驶员</button><button data-seat="right">右窗</button><button id="tourPause">暂停</button><button data-seat="manual">接管</button></div></div>
  <div class="lever"><div id="timetable" aria-label="可拖动时刻表"><div id="line"></div></div><div class="steps">${notches.map((n) => '<button>' + n + '</button>').join('')}</div></div>`
     const scroll = root.querySelector<HTMLElement>('#timetable')!
@@ -242,7 +242,7 @@ export class CabHUD {
     if (auto) {
       const state =
         g.phase === 'done'
-          ? '已到终点'
+          ? '已到终点 · ' + g.rating + ' · ' + g.score + ' 分'
           : paused
             ? '已暂停'
             : g.phase === 'dwell'
@@ -291,7 +291,25 @@ export class CabHUD {
       line.dataset.next = String(g.next)
       line.querySelectorAll('span').forEach((node, i) => node.classList.toggle('target', i === g.next))
     }
-    e('grade').textContent = '坡度 ' + (t.grade > 0 ? '+' : '') + t.grade.toFixed(1) + ' ‰　积分 ' + g.score
+    e('slope').textContent = '坡度 ' + (t.grade > 0 ? '+' : '') + t.grade.toFixed(1) + '‰'
+    e('points').textContent = '积分 ' + g.score
+    const warning =
+      g.phase === 'run' && !g.waiting && !g.correcting && t.speed > 5 && t.speed > g.supervision - 3
+    e('ats').className = g.ats || g.phase === 'emergency' ? 'intervene' : warning ? 'warn' : ''
+    const protection =
+      g.phase === 'emergency'
+        ? '紧急制动'
+        : g.ats
+          ? '自动制动 B8'
+          : warning
+            ? '请减速 ' + Math.floor(g.supervision)
+            : '监控中'
+    e('ats').textContent =
+      g.clearance < 500 && !g.ats
+        ? g.signal === 'R'
+          ? '前车占用 · 等待放行'
+          : '前方红灯 · ' + Math.ceil(g.clearance) + ' m'
+        : g.protection + ' · ' + protection + (g.deductions ? ' −' + g.deductions : '')
     e('aspect').textContent = g.signal + ' ' + { G: '进行', Y: '减速', YY: '注意', R: '停止' }[g.signal]
     e('lamp').className = g.signal
     e('limitTick').setAttribute(
@@ -323,7 +341,14 @@ export class CabHUD {
               ? '越标 · 请停车'
               : '点击或 R 倒车对标'
             : g.phase === 'done'
-              ? '全程完成 · ' + g.score + ' 分 · ' + g.message
+              ? '全程完成 · ' +
+                g.rating +
+                ' · ' +
+                g.score +
+                ' / ' +
+                (g.next - g.origin) * 100 +
+                ' 分 · ' +
+                g.message
               : g.phase === 'dwell'
                 ? Math.ceil(g.dwell) + (g.target.signalOnly ? ' s 后会车放行 · ' : ' s 后关门 · ') + g.message
                 : t.speed > g.limit + 1

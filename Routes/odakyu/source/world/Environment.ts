@@ -13,50 +13,12 @@ export function texture(file: string) {
   return t
 }
 
-export const sunDirection = new T.Vector3(-0.73, 1.14, -0.52).normalize()
-// Sample the upper hemisphere directly, aligning the photographed sun with the shadow camera.
-function skyDome(scene: T.Scene) {
-  const panorama = texture('sky.jpg')
-  panorama.mapping = T.EquirectangularReflectionMapping
-  scene.environment = panorama
-  scene.environmentIntensity = 0.52
-  panorama.wrapT = T.ClampToEdgeWrapping
-
-  const mat = new T.ShaderMaterial({
-    side: T.BackSide,
-    depthWrite: false,
-    uniforms: { panorama: { value: panorama }, sunDir: { value: sunDirection } },
-    vertexShader: `varying vec3 ray;
-   void main(){
-    ray=position;
-    vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
-    gl_Position=p.xyww;
-   }`,
-    fragmentShader: `uniform sampler2D panorama;uniform vec3 sunDir;varying vec3 ray;
-  void main(){
-   vec3 d=normalize(ray);
-   float u=.603+(atan(d.z,d.x)-atan(sunDir.z,sunDir.x))/6.2831853;
-   float v=asin(clamp(d.y,-1.,1.))/3.14159265;
-   vec3 sky=texture2D(panorama,vec2(u,.535+max(v,0.)*1.26)).rgb;
-   sky=mix(vec3(dot(sky,vec3(.2126,.7152,.0722))),sky,1.44);
-   sky*=vec3(.79,1.03,1.28);
-   float cosine=max(dot(d,sunDir),0.);
-   sky=max(sky,vec3(.035));sky+=vec3(1.,.89,.7)*(.18*pow(cosine,12.)+.46*pow(cosine,170.));
-   gl_FragColor=vec4(mix(vec3(.69,.78,.86),sky,smoothstep(-.045,.112,d.y)),1.);
-   #include <colorspace_fragment>
-  }`,
-  })
-  const mesh = new T.Mesh(new T.SphereGeometry(1, 40, 20), mat)
-  mesh.frustumCulled = false
-  mesh.renderOrder = 10
-  return mesh
-}
-
 type Batch = { matrices: T.Matrix4[]; colors: T.Color[] }
 const up = new T.Vector3(0, 1, 0)
 const tau = 2 * Math.PI
 export function createEnvironment(scene: T.Scene, leaves = texture('foliage.webp')) {
-  scene.add(skyDome(scene))
+  scene.environment = texture('sky.jpg')
+  scene.environment.mapping = T.EquirectangularReflectionMapping
   let seed = 8731
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const range = (a: number, b: number) => a + (b - a) * random()

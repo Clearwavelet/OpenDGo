@@ -115,7 +115,7 @@ export async function loadRoute(
     throw Error('车站里程超出轨迹或顺序错误')
   const frame = makeFrame(curve, length)
   progress(2, '加载站台与沿线建筑')
-  let environment: ((m: number, operation?: { target: number; dwell: number }) => void) & {
+  let environment: ((m: number, operation?: import('../../route-sdk/railway/Crossing').Operation) => void) & {
     reviewOffset?: (m: number) => number[]
   } = () => {}
   // Only locally installed, explicitly trusted packages can run a procedural scenery module.

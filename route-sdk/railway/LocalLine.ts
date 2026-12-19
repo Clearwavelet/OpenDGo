@@ -1,3 +1,4 @@
+import { gate, reverseMarker, type Operation } from './Crossing'
 import { sectionQueue } from './SectionQueue'
 import { platformMaterials } from './Platform'
 import { trafficBatch, type Placement, type Fleet } from './Traffic'
@@ -7,7 +8,7 @@ import { WindowBatch, windowKeys, windowTypes } from './Windows'
 import { facadeMaterial, finishes } from './Facade'
 import { understory } from './Understory'
 import { pavement, ribbon, terrain, groundLayers, trackBed } from './StreetMaterials'
-type Stop = { code: string; name: string; m: number; signalOnly?: boolean }
+type Stop = { reverseM?: number; dwell?: number; code: string; name: string; m: number; signalOnly?: boolean }
 type Pose = {
   center: T.Vector3
   forward: T.Vector3
@@ -763,16 +764,7 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
               z = m - 3 * side
             box(z, x, 2.63, 0.35, 0.36, 0.28, dark)
             box(z - 0.18, x, 2.82, 0.34, 0.053, 0.28, dark)
-            const lamp = new T.Mesh(
-              new T.CircleGeometry(0.126, 20),
-              new T.MeshBasicMaterial({ color: k < 0 ? 0xff3021 : 0x611718 }),
-            )
-            lamp.position.copy(offset(z - 0.15, x, 2.63))
-            lamp.lookAt(offset(z - 4, x, 2.63))
-            group.add(lamp)
           }
-          for (let j = 0; j < 12; j++)
-            box(m - 2.75 + j * 0.5, side * 3.18, 0.87, 0.07, 0.09, 0.5, j % 2 ? dark : yellow)
         }
       }
     for (const s of stations) {
@@ -1263,32 +1255,45 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
   }
   scene.background = sky
   scene.backgroundBlurriness = 0.012
+  const gates = crossings.flatMap((m) =>
+    [-1, 1].map((side) =>
+      gate(scene, offset, m, side, side * 3.18, 3, 0.87, (k) =>
+        offset(m - 3 * side - 0.17, side * 2.45 + k * 0.19, 2.63),
+      ),
+    ),
+  )
   const meets = car
     ? branches
         .filter((b) => b[3] === 'loop')
         .map(([a, b, x]) => {
           const stop = stations.find((s) => s.m > a && s.m < b)!
+          // Keep the rear of the reverse consist inside the parallel section.
+          stop.reverseM = reverseMarker(a, b, stop.m, 50.4)
           const trains = Array.from({ length: 4 }, () => car())
           scene.add(...trains)
-          return (m: number, op?: { target: number; dwell: number }) => {
-            const passage = stop.signalOnly
-            const wait = op?.target === stop.m ? op.dwell : 0
-            const progress = passage ? T.MathUtils.smoothstep(16.5 - wait, 0, 15) : 0
+          return (m: number, op?: Operation) => {
+            const wait = op && op.target > a && op.target < b ? op.dwell : 0
+            const sign = op?.sign ?? 1
+            // Opposing train clears the exit points before departure in either direction.
+            const duration = Math.min(stop.dwell ?? 20, 32)
+            const active = wait > 0 && wait <= duration
+            const head = (sign > 0 ? b : a) + sign * (64 - (1 - wait / duration) * (b - a + 160))
             trains.forEach((car, i) => {
-              car.visible = Math.abs(stop.m - m) < 500 && (!passage || (wait < 18 && wait > 1))
+              car.visible = active && Math.abs(stop.m - m) < 500
               if (!car.visible) return
-              const p = passage ? b + 13 - progress * (b - a + 85) + i * 12.6 : stop.m - 48 + i * 12.6
+              const p = head + sign * i * 12.6
               const side = (v: number) =>
                 x * T.MathUtils.smoothstep(Math.min(v - a, b - v), 0, Math.abs(x) > 5 ? 44 : 32)
               car.position.copy(offset(p, side(p), 0.93))
-              car.lookAt(offset(p - 3, side(p - 3), 0.93))
+              car.lookAt(offset(p - 3 * sign, side(p - 3 * sign), 0.93))
             })
+            return active ? head : undefined
           }
         })
     : []
   const queue = sectionQueue(section, (k, group) => cache.set(k, group))
   let previous = -1
-  return (distance: number, op?: { target: number; dwell: number }) => {
+  return (distance: number, op?: Operation) => {
     if (data.island) {
       horizon.visible = has('coast', distance)
       if (horizon.visible) {
@@ -1300,7 +1305,9 @@ export function mount(scene: T.Scene, { frame, length, manifest, data, car, flee
         horizon.position.copy(eye).lerp(dest, scale)
       }
     }
-    meets.forEach((fn) => fn(distance, op))
+    let opposing: number | undefined
+    for (const fn of meets) opposing = fn(distance, op) ?? opposing
+    for (const update of gates) update(distance, op, opposing)
     const id = Math.floor(distance / width)
     // Build immediate neighbours synchronously on teleport. Time-slice distant scenery.
     if (previous !== id) {

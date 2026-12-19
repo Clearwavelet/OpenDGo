@@ -437,8 +437,6 @@ export function firstKilometre({ signal, set, box, bar, scene, frame }: Kit) {
         }
         box(0xd6ad42, x, 1.57, z, 0.62, 1.14, 0.57)
       }
-      for (let i = 0; i < 22; i++)
-        box(i % 2 ? dark : 0xffd442, x, 1.93, ((i - 10.5) * half) / 11, 0.11, 0.12, half / 11 + 0.002)
     }
   }
   // Inbound view at 01:41:21. The number board faces the approaching cab.

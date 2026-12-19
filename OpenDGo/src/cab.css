@@ -124,11 +124,15 @@ body button:hover,
 }
 
 #grade {
-  margin-top: 5px;
-  width: fit-content;
-  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  margin: 5px auto 0;
   border-radius: 16px;
-  padding: 4px 12px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  font-size: clamp(11px, 1vw, 14px);
 }
 #cab .arrival {
   bottom: 170px;
@@ -154,6 +158,8 @@ body button:hover,
   color: #324f65;
 }
 #notice {
+  max-width:min(300px,80vw);
+  line-height:1.5;
   background: #ffffff77;
   color: #004783;
   cursor: pointer;
@@ -540,4 +546,25 @@ body.driving aside #status:not(.error) {
 }
 #cab #direction {
   font-weight: 700;
+}
+#departure[hidden]{display:none}
+#home {grid-column:1/-1}
+#ats {
+  color: #125574;
+  background: #ecfbffab;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 12px;
+}
+#ats.intervene {background:#a32518;color:white}
+#ats.warn {background:#ffce68;color:#462e04}
+@media(max-width:720px) {
+  #grade {font-size:10px;gap:4px;padding:2px 5px}
+  #ats {padding:3px 4px}
+}
+@media(max-width:600px) {
+  #cab .arrival {bottom:200px}
+}
+@media (min-width: 601px) and (max-width: 650px) {
+  #cab .lever { width: 260px }
 }

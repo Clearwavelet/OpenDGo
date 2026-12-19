@@ -1,3 +1,7 @@
+import { dispatch } from './Dispatch'
+import { schedule } from './Schedule'
+import { departure } from './Departure'
+import { skyDome } from './world/Sky'
 import { RailAudio } from './RailAudio'
 import { returnFrame, returnService } from './Direction'
 import { cabCamera } from './world/CabCamera'
@@ -16,6 +20,7 @@ function progress(step: number, label: string) {
 }
 
 async function start() {
+  await departure()
   progress(0, '读取线路目录')
   const stream = document.getElementById('stream')!
   const active = new Set<string>()
@@ -25,7 +30,10 @@ async function start() {
     if (loading) active.add(source)
     else active.delete(source)
     if (active.size) stream.hidden = false
-    else timer = window.setTimeout(() => { stream.hidden = true }, 280)
+    else
+      timer = window.setTimeout(() => {
+        stream.hidden = true
+      }, 280)
   }
   T.DefaultLoadingManager.onStart = () => busy('textures', true)
   T.DefaultLoadingManager.onLoad = () => busy('textures', false)
@@ -88,12 +96,19 @@ async function start() {
   const service = returning
     ? returnService(manifest.stations, limits)
     : { stations: manifest.stations, limits }
-  const stations = service.stations
+  const kind =
+    manifest.id === 'odakyu' && !query.has('survey') && query.get('service') === 'express'
+      ? 'express'
+      : 'local'
+  const stations = schedule(service.stations, kind)
   const pov = returning ? undefined : manifest.pov
   const vehicleId = new URLSearchParams(location.search).get('vehicle') ?? manifest.vehicle ?? '5000'
   const vehicle = await loadVehicle(scene, frame, length, vehicleId)
   progress(4, '准备行车环境')
   const game = new Service(stations, service.limits)
+  const leadCar =
+    manifest.id === 'odakyu' && !query.has('survey') ? await loadVehicle(scene, frame, length, '3000') : null
+  if (leadCar) game.lead = dispatch(stations, service.limits)
   const signal = stopSignal(scene)
   const icon = document.createElement('canvas')
   icon.width = icon.height = 256
@@ -140,6 +155,20 @@ async function start() {
   let guideTarget = -1
   let exterior = false
   const sunDirection = new T.Vector3(...(lighting?.sun ?? [-0.73, 1.14, -0.52])).normalize()
+  const sunset = query.get('light') === 'sunset',
+    weather = query.get('weather')
+  const cloud = weather === 'rain' ? 0.86 : weather === 'fog' ? 0.65 : 0
+  const horizon = new T.Color(sunset ? 0xffbd91 : 0xd2e1ed).lerp(new T.Color(0x9eadbb), cloud)
+  if (sunset) sunDirection.setY(0.24).normalize()
+  const rain = weather === 'rain' ? rainField(scene) : null
+  if (scene.environment) {
+    scene.background = null
+    scene.add(skyDome(scene.environment, sunDirection, sunset, cloud, horizon))
+    scene.environmentRotation.y = Math.atan2(sunDirection.z, sunDirection.x) - 0.103 * Math.PI * 2
+  }
+  sun.shadow.radius = 2
+  const bounce = new T.PointLight(0xffdda9, 0, 15, 2)
+  scene.add(bounce)
   const survey = new URLSearchParams(location.search).has('survey')
   const renderCab = cabCamera(renderer, camera, baseFrame, lighting?.portal)
   const maps = tiles
@@ -284,6 +313,7 @@ async function start() {
   select.onchange = () => {
     const url = new URL(location.href)
     url.searchParams.set('route', select.value)
+    url.searchParams.delete('service')
     url.searchParams.delete('vehicle')
     url.searchParams.delete('direction')
     url.searchParams.set('seat', game.tour)
@@ -305,11 +335,16 @@ async function start() {
     url.searchParams.set('seat', game.tour)
     location.assign(url)
   }
-  hud.bindProgress(game, manifest.id + '_' + vehicleId + (returning ? '_return' : ''), (pause) => {
-    paused = pause
-    exterior = false
-    d = game.train.distance
-  })
+  el('home').onclick = () => location.assign(location.pathname)
+  hud.bindProgress(
+    game,
+    (kind === 'local' ? '' : kind + '_') + manifest.id + '_' + vehicleId + (returning ? '_return' : ''),
+    (pause) => {
+      paused = pause
+      exterior = false
+      d = game.train.distance
+    },
+  )
   window.onkeydown = (e) => {
     if (survey) return
     if (e.code === 'KeyP' && pov && !e.repeat) {
@@ -380,7 +415,13 @@ async function start() {
       game.train.grade = 1000 * Math.tan(Math.asin(frame(d).forward.y))
       hud.update(game, paused, exterior)
     }
-    signal(frame(Math.min(length, game.target.m + 4)), game.signal, !inspecting && game.remaining < 700)
+    const blocked = Number.isFinite(game.block)
+    signal(
+      frame(Math.min(length, blocked ? game.block : game.target.m + 4)),
+      blocked ? 'R' : game.signal,
+      !inspecting && Math.min(game.clearance, game.remaining) < 700,
+    )
+    leadCar?.(game.leader, !inspecting && game.leader - d < 850, camera, true)
     const worldM = physical(d)
     const daylight = lighting ? T.MathUtils.smoothstep(worldM, ...lighting.daylight) : 1
     sun.intensity = 0.35 + 2.48 * daylight
@@ -398,12 +439,27 @@ async function start() {
       0,
     )
     railAudio.update(game, paused || inspecting, cover)
+    // Fade outdoor irradiance under the roof. Warm reflected light follows the cab.
+    const openSky = (1 - cover) * daylight * (1 - 0.8 * hall)
+    scene.environmentIntensity = 0.055 + 0.44 * openSky
+    sky.groundColor.set(0x887e73).lerp(new T.Color(0x565451), cover)
+    sky.color.lerp(new T.Color(0xa0c8ff), openSky * 0.55)
+    sun.color.set(sunset ? 0xff9952 : 0xffecd2)
+    sun.intensity *= (1 - cloud) * (sunset ? 0.8 : 1)
+    sky.intensity *= 1 - openSky * (cloud * 0.21 + (sunset ? 0.24 : 0))
+    scene.environmentIntensity *= 1 - openSky * (cloud * 0.35 + (sunset ? 0.32 : 0))
+    bounce.position.copy(frame(d).at(0, 3.9))
+    bounce.intensity = 1.5 * hall + 5 * cover
     sun.intensity *= 1 - cover
     sky.intensity *= 1 - 0.82 * cover
     fill.intensity += 8 * cover
     if (scene.fog instanceof T.FogExp2) {
-      scene.fog.color.set(0xd2e1ed).lerp(new T.Color(0x11131a), cover)
-      scene.fog.density = 0.00265 + cover * 0.004
+      scene.fog.color.copy(horizon).lerp(new T.Color(0x11131a), cover)
+      scene.fog.density = T.MathUtils.lerp(
+        weather === 'fog' ? 0.009 : weather === 'rain' ? 0.0045 : 0.00265,
+        0.00665,
+        cover,
+      )
     }
     const side = !inspecting && !exterior ? (game.tour === 'left' ? -1 : game.tour === 'right' ? 1 : 0) : 0
     const fov = side ? 62 : inspecting ? (pov?.verticalFov ?? 53) : 53
@@ -491,8 +547,14 @@ async function start() {
         if (dwell > 0 && dwell <= stop.dwell) operation = { target: stop.m, dwell }
       }
     }
-    if (returning && operation) operation.target = manifest.stations[stations.length - 1 - game.next].m
-    environment(worldM, operation)
+    if (returning && operation) operation.target = physical(game.target.m)
+    environment(worldM, {
+      ...(operation ?? { target: -1, dwell: 0 }),
+      time: game.time,
+      sign: returning ? -1 : 1,
+      lead: Number.isFinite(game.leader) ? physical(game.leader) : Infinity,
+      size: vehicleId === 'enoden' ? 50 : vehicleId === '3000' ? 160 : 200,
+    })
     if (maps) {
       maps.tiles.group.visible = cover < 0.98
       if (maps.tiles.group.visible) maps.update()
@@ -516,6 +578,7 @@ async function start() {
           )
         : String(speed)
     el('pause').textContent = d >= length ? '再出发' : paused ? '继续' : '暂停'
+    rain?.(camera.position, game.time, openSky)
     renderCab(scene, dt)
     if (firstFrame) {
       firstFrame = false
@@ -532,3 +595,32 @@ start().catch((error) => {
   document.getElementById('retry')!.hidden = false
   document.getElementById('phase')!.textContent = '加载失败 · ' + error.message
 })
+
+function rainField(scene: T.Scene) {
+  const points = new Float32Array(6 * 1100)
+  for (let i = 0; i < points.length; i += 6) {
+    points[i] = Math.random() * 40 - 20
+    points[i + 3] = points[i] + 0.035
+    points[i + 2] = points[i + 5] = Math.random() * 40 - 20
+  }
+  const geo = new T.BufferGeometry()
+  const attr = new T.BufferAttribute(points, 3).setUsage(T.DynamicDrawUsage)
+  geo.setAttribute('position', attr)
+  const rain = new T.LineSegments(
+    geo,
+    new T.LineBasicMaterial({ color: 0xd8e9fa, transparent: true, depthWrite: false }),
+  )
+  rain.frustumCulled = false
+  scene.add(rain)
+  return (eye: T.Vector3, time: number, open: number) => {
+    rain.visible = open > 0.05
+    if (!rain.visible) return
+    rain.material.opacity = 0.28 * open
+    rain.position.copy(eye)
+    for (let i = 0; i < points.length; i += 6) {
+      points[i + 1] = 9 - ((i * 1.618 + time * 12) % 16)
+      points[i + 4] = points[i + 1] - 0.29
+    }
+    attr.needsUpdate = true
+  }
+}

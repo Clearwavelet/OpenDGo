@@ -70,16 +70,75 @@ export class Service {
   dwell = 0
   accumulator = 0
   waiting = false
+  ats = false
+  supervision = Infinity
   private penalty = 0
+  get deductions() {
+    return Math.min(60, Math.round(this.penalty))
+  }
+  get rating() {
+    const average = this.score / Math.max(1, this.next - this.origin)
+    return average >= 95 ? 'S' : average >= 85 ? 'A' : average >= 70 ? 'B' : average >= 55 ? 'C' : 'D'
+  }
+  get protection() {
+    return this.stops[0].code.startsWith('EN') ? 'ATS' : 'D-ATS-P'
+  }
+  // Game calibration. Enoden checks approach patterns at virtual track points.
+  private supervise() {
+    const t = this.train
+    let ceiling = this.limit
+    const point = this.protection === 'ATS'
+    const check = (m: number, speed: number) => {
+      const distance = m - t.distance
+      if (distance <= 0 || distance > 1200) return
+      const range = point ? Math.ceil(distance / 25) * 25 : distance
+      const curve = Math.sqrt(speed ** 2 + 3.6 ** 2 * 1.52 * Math.max(0, range - t.v * 0.4))
+      ceiling = Math.min(ceiling, curve)
+    }
+    for (const [m, speed] of this.limits) if (m < this.target.m) check(m, speed)
+    for (const zone of this.plans[this.next]) {
+      if (zone.aspect === 'Y') check(zone.m, 55)
+      if (zone.aspect === 'YY') check(zone.m, 35)
+    }
+    // Protect the stop continuously even between check points.
+    ceiling = Math.min(ceiling, 3.6 * Math.sqrt(1.52 * Math.max(0, this.remaining + 3 - t.v * 0.4)))
+    ceiling = Math.min(ceiling, 3.6 * Math.sqrt(1.42 * Math.max(0, this.clearance - 8 - t.v * 0.5)))
+    this.supervision = ceiling
+    if (this.ats && (t.speed <= Math.max(0, ceiling - 3) || t.v === 0)) this.ats = false
+    if (!this.ats && t.speed > ceiling + 0.05 && t.notch > -8) {
+      this.ats = true
+      this.penalty += 12
+      if (t.notch > 0) t.notch = 0
+    }
+  }
+  lead?: (origin: number, time: number) => number
+  get leader() {
+    return this.lead?.(this.stops[this.origin].m, this.time - this.due[this.origin]) ?? Infinity
+  }
+  get block() {
+    // Eight 20 m cars. Release a block only once the rear clears the boundary.
+    const stop = Math.floor((this.leader - 160) / 240) * 240 - 8
+    return stop < this.target.m ? stop : Infinity
+  }
+  get clearance() {
+    return this.block - this.train.distance
+  }
   private previousScore = 0
   constructor(stops: Stop[], limits: number[][]) {
     this.stops = stops
     this.limits = limits
     for (let i = 1; i < stops.length; i++) {
       const v = this.lineSpeed(stops[i - 1].m) / 3.6
-      const d = stops[i].m - stops[i - 1].m
+      let cruise = 0
+      let from = stops[i - 1].m
+      for (const [m] of limits) {
+        if (m <= from || m >= stops[i].m) continue
+        cruise += ((m - from) * 3.6) / this.lineSpeed(from)
+        from = m
+      }
+      cruise += ((stops[i].m - from) * 3.6) / this.lineSpeed(from)
       this.plans[i] = this.signalPlan(i)
-      this.due.push(stops[i].due ?? this.due[i - 1] + (i > 1 ? 8 : 0) + Math.ceil(d / v + v * 1.3 + 10))
+      this.due.push(stops[i].due ?? this.due[i - 1] + (i > 1 ? 8 : 0) + Math.ceil(cruise + v * 1.3 + 10))
     }
   }
   tour: TourView = 'manual'
@@ -87,6 +146,7 @@ export class Service {
   startAt(index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= this.stops.length - 1) throw Error('起点无效')
     const fresh = new Service(this.stops, this.limits)
+    fresh.lead = this.lead
     fresh.dual = this.dual
     fresh.tour = this.tour
     fresh.origin = index
@@ -125,6 +185,7 @@ export class Service {
       previousScore,
       dual,
       correcting,
+      ats: this.ats,
       tour: this.tour,
       target: this.target.m,
       train: this.train.snapshot(),
@@ -184,6 +245,7 @@ export class Service {
       dual,
       correcting,
       train,
+      ats: data.ats === true,
       tour,
     })
   }
@@ -231,6 +293,9 @@ export class Service {
     const zones = this.plans[this.next]
     let aspect = zones[0].aspect
     for (const z of zones) if (this.train.distance >= z.m) aspect = z.aspect
+    if (this.clearance <= 18.2) return 'R'
+    if (this.clearance < 210) return 'YY'
+    if (this.clearance < 500 && aspect === 'G') return 'Y'
     return aspect as 'G' | 'Y' | 'YY' | 'R'
   }
   correcting = false
@@ -238,6 +303,7 @@ export class Service {
     if (this.train.v !== 0 || this.remaining >= -stopTolerance || !['emergency', 'run'].includes(this.phase))
       return
     this.phase = 'run'
+    this.ats = false
     this.correcting = true
     this.train.notch = 1
   }
@@ -247,18 +313,20 @@ export class Service {
   }
   set(n: number) {
     if (this.phase === 'emergency' || this.phase === 'done' || this.phase === 'dwell') return
+    if ((this.ats || this.clearance <= 18.2) && n > 0) return
     if (this.correcting && n > 1) n = 1
     this.train.notch = Math.max(-9, Math.min(4, n))
     if (this.waiting && n > 0) {
       this.waiting = false
-      this.message = '各站停车'
+      this.message = '运行中'
     }
     if (this.phase === 'ready' && n > 0) {
       this.phase = 'run'
-      this.message = '各站停车'
+      this.message = '运行中'
     }
   }
   retry() {
+    this.ats = false
     this.correcting = false
     this.time = this.due[this.next - 1] + (this.next > 1 ? (this.stops[this.next - 1].dwell ?? 8) : 0)
     this.train = new PhysicsEngine()
@@ -280,7 +348,7 @@ export class Service {
       else this.set(-8)
       return
     }
-    if (this.remaining <= 0.85) {
+    if (this.clearance <= 18.2 || this.remaining <= 0.85) {
       this.set(-8)
       return
     }
@@ -288,7 +356,13 @@ export class Service {
       const target = Math.max(0, kmh / 3.6 - 0.35)
       return Math.sqrt(target ** 2 + 1.08 * Math.max(0, metres - t.v * 0.5))
     }
-    let goal = Math.min(approach(this.remaining - 0.35, 0), this.limit / 3.6 - 0.35)
+    let goal = Math.min(
+      approach(this.clearance - 18, 0),
+      approach(this.clearance - 210, 35),
+      approach(this.clearance - 500, 55),
+      approach(this.remaining - 0.35, 0),
+      this.limit / 3.6 - 0.35,
+    )
     for (const [m, limit] of this.limits)
       if (m > t.distance && m < this.target.m) goal = Math.min(goal, approach(m - t.distance, limit))
     for (const zone of this.plans[this.next]) {
@@ -337,31 +411,62 @@ export class Service {
       }
       const t = this.train
       if (this.correcting && this.remaining >= -1.9) t.notch = -8
+      if (!this.correcting && this.remaining > -10) this.supervise()
+      const handle = t.notch
+      if (this.ats) t.notch = Math.min(-8, handle)
       t.step(slope(t.distance), this.correcting ? -1 : 1, this.correcting ? 5 / 3.6 : Infinity)
+      t.notch = handle
+      if (this.clearance < 3 && !this.correcting) {
+        t.notch = -9
+        t.brake = 4.5
+        if (t.v === 0) t.notch = -8
+      }
+      if (t.notch === -9 && t.v > 0) this.penalty += 0.02
       // The 10 m boundary applies only when moving away from the stop.
       if (this.correcting ? this.remaining >= 10 : this.remaining <= -10) {
         this.correcting = false
         t.notch = -9
         this.phase = 'emergency'
         this.message = '越过停目 · Enter 重试'
-        this.score = Math.max(0, this.score - 50)
+        this.ats = false
+        this.penalty += 50
         t.brake = 4.5
         continue
       }
       const excess = t.speed - this.limit
-      if (excess > 1) this.penalty += 0.01 * Math.min(10, excess * 0.6)
-      if (t.v === 0 && Math.abs(this.remaining) <= stopTolerance && t.notch < 0 && t.brake > 0) {
+      if (!this.ats && excess > 1) this.penalty += 0.01 * Math.min(10, excess * 0.6)
+      if (
+        t.v === 0 &&
+        Math.abs(this.remaining) <= stopTolerance &&
+        (t.notch < 0 || this.ats) &&
+        t.brake > 0
+      ) {
         this.correcting = false
         const error = Math.abs(this.remaining)
         const delay = Math.round(this.time - this.due[this.next])
-        const pts = Math.max(
-          0,
-          Math.round(100 - error * 8 - Math.min(25, Math.abs(delay) * 0.6) - Math.min(50, this.penalty)),
-        )
+        this.ats = false
+        const accuracy = Math.round(error * 8)
+        const timing = Math.min(25, Math.round(Math.max(0, Math.abs(delay) - 3) * 0.6))
+        const safety = this.deductions
+        const pts = Math.max(0, 100 - accuracy - timing - safety)
         this.score += pts
         this.previousScore = this.score
         this.penalty = 0
-        this.message = '误差 ' + error.toFixed(1) + ' m · ' + (delay > 0 ? '+' : '') + delay + ' s · +' + pts
+        this.message =
+          '误差 ' +
+          error.toFixed(1) +
+          ' m · ' +
+          (delay > 0 ? '+' : '') +
+          delay +
+          ' s · +' +
+          pts +
+          '（停车 −' +
+          accuracy +
+          ' · 正点 −' +
+          timing +
+          ' · 安全 −' +
+          safety +
+          '）'
         this.phase = this.next === this.stops.length - 1 ? 'done' : 'dwell'
         this.dwell = (this.target.dwell ?? 8) + Math.max(0, this.due[this.next] - this.time)
       }

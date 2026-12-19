@@ -18,16 +18,16 @@ export async function loadVehicle(scene: T.Scene, frame: Frame, length: number, 
       f = frame(s)
     return f.at(x, y + 0.93).addScaledVector(f.forward, m - s)
   }
-  return (d: number, exterior: boolean, camera: T.Camera) => {
+  return (d: number, exterior: boolean, camera: T.Camera, traffic=false) => {
     cars.forEach((car, i) => {
       const m = d - (id === 'enoden' ? 6.3 + i * 12.6 : built ? 10 + i * 20 : 0)
-      car.visible = exterior && (i === 0 || m >= 0)
+      car.visible = exterior && (!traffic || m<=length) && (i === 0 || m >= 0)
       if (!car.visible) return
       car.position.copy(at(m))
       car.lookAt(at(m + 3))
       if (i && i === cars.length - 1) car.rotateY(Math.PI)
     })
-    if (exterior) {
+    if (exterior && !traffic) {
       camera.position.copy(at(d + 13, 2.1, 3.14))
       camera.lookAt(at(d - 1.5, 0, 1.87))
     }

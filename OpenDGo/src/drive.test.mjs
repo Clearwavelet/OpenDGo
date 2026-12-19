@@ -1,3 +1,4 @@
+import { dispatch } from './Dispatch.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PhysicsEngine, Service } from './PhysicsEngine.ts'
@@ -206,6 +207,31 @@ for (const [data, profile] of [
   assert.equal(resume.tour, 'left')
 }
 
+import { gate, reverseMarker } from '../../route-sdk/railway/Crossing.ts'
+import { Scene } from 'three'
+{
+  const { branches } = JSON.parse(readFileSync('Routes/enoden/package/corridor.json'))
+  for (const [a, b, x, kind] of branches) {
+    if (kind !== 'loop') continue
+    const stop = coast.stations.find((s) => s.m > a && s.m < b)
+    stop.reverseM = reverseMarker(a, b, stop.m, 50.4)
+    assert.ok(stop.reverseM > a + 31 && stop.reverseM + 50.4 < b - 31)
+  }
+  for (const sign of [1, -1]) {
+    const scene = new Scene()
+    const update = gate(scene, (m, x, y) => new Vector3(x, y, m), 500, sign, 3, 3, 1)
+    const op = { sign, time: 0, lead: Infinity, size: 50 }
+    const arm = scene.children[0].children[0]
+    update(500 - 100 * sign, op)
+    assert.equal(Math.abs(arm.rotation.x), 0)
+    update(500 + 50 * sign, op)
+    assert.equal(Math.abs(arm.rotation.x), 0)
+    update(500 + 110 * sign, op)
+    assert.ok(arm.rotation.x < -1.4)
+    update(500 + 110 * sign, op, 500)
+    assert.equal(Math.abs(arm.rotation.x), 0)
+  }
+}
 import { returnService, returnFrame } from './Direction.ts'
 for (const [data, path] of [
   [route, curve],
@@ -255,4 +281,65 @@ for (const [data, path] of [
   assert.equal(inbound.phase, 'done')
   assert.equal(seen.size, stations.length - 1)
   console.log(data.id, 'return completed', inbound.target.name)
+}
+
+import { schedule } from './Schedule.ts'
+for (const code of ['OH 01', 'EN15']) {
+  const stops = [
+    { name: 'A', code, m: 0 },
+    { name: 'B', code: 'X', m: 1800 },
+  ]
+  const g = new Service(stops, [
+    [0, 70],
+    [600, 30],
+  ])
+  g.set(4)
+  g.train.v = 72 / 3.6
+  g.advance(0.05, () => 0)
+  assert.ok(g.ats && g.train.notch === 0 && g.deductions === 12)
+  const copy = new Service(stops, g.limits)
+  copy.restore(g.snapshot())
+  copy.set(4)
+  assert.ok(copy.ats && copy.train.notch === 0)
+  for (let i = 0; i < 25; i++) copy.advance(0.05, () => 0)
+  assert.ok(copy.train.speed < 70 && copy.deductions === 12)
+  g.retry()
+  g.set(4)
+  g.train.v = 65 / 3.6
+  g.train.distance = 560
+  g.advance(0.05, () => 0)
+  assert.ok(g.ats)
+}
+for (const way of [route, returnService(route.stations, route.limits)]) {
+  for (const kind of ['express', 'local']) {
+    const calls = schedule(way.stations, kind)
+    assert.equal(calls.length, kind === 'express' ? 7 : 19)
+    const run = new Service(calls, way.limits)
+    run.lead = dispatch(calls, way.limits)
+    run.tour = 'cab'
+    for (let i = 0; i < 50000 && run.phase !== 'done'; i++) {
+      run.advance(0.05, (m) =>
+        way === route ? (grades[Math.round(m)] ?? 0) : -(grades[Math.round(calls.at(-1).m - m)] ?? 0),
+      )
+      assert.notEqual(run.phase, 'emergency')
+      assert.ok(run.clearance > 0 && run.leader - run.train.distance > 160)
+    }
+    assert.equal(run.phase, 'done')
+    console.log(kind, run.target.name, run.score, run.rating)
+  }
+}
+
+{
+  const g = new Service(route.stations, route.limits)
+  g.lead = (_, seconds) => (seconds < 110 ? 650 : Infinity)
+  g.tour = 'cab'
+  g.startAt(0)
+  let held = false
+  for (let i = 0; i < 4000 && g.phase !== 'dwell'; i++) {
+    g.advance(0.05, () => 0)
+    assert.ok(g.clearance > 0)
+    if (g.signal === 'R' && g.train.v === 0 && g.clearance <= 18.2) held = true
+  }
+  assert.ok(held)
+  assert.equal(g.phase, 'dwell')
 }
